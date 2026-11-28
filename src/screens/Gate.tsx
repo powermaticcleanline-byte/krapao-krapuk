@@ -6,10 +6,19 @@ import { EXPENSE_CATS } from '../store/store'
 import { Seg, SEAMUS } from '../components/ui'
 
 const joinCodeFromHash = () => { const m = location.hash.match(/join=([A-Za-z0-9-]+)/); return m ? m[1].toUpperCase() : '' }
+/** ลิงก์ในอีเมลมี token อยู่ข้างใน (บางแอปอีเมลห่อลิงก์ไว้อีกชั้น เลยถอดรหัสซ้ำ) */
+function tokenFromLink(text: string): { token_hash: string; type: 'magiclink' | 'signup' | 'email' } | null {
+  let s = text.trim()
+  for (let i = 0; i < 3; i++) { try { const d = decodeURIComponent(s); if (d === s) break; s = d } catch { break } }
+  const t = s.match(/[?&]token=([A-Za-z0-9_-]+)/)
+  if (!t) return null
+  const ty = s.match(/[?&]type=(magiclink|signup|email)/)?.[1] as 'magiclink' | 'signup' | 'email' | undefined
+  return { token_hash: t[1], type: ty ?? 'magiclink' }
+}
 const thaiError = (e: unknown) => {
   const m = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
-  if (/rate limit|security purposes/i.test(m)) return 'ขอรหัสถี่เกินไป รอสักครู่แล้วลองใหม่'
-  if (/expired|invalid/i.test(m) && /token|otp/i.test(m)) return 'รหัสไม่ถูกต้องหรือหมดอายุ ลองขอรหัสใหม่'
+  if (/rate limit|security purposes/i.test(m)) return 'ขอลิงก์ถี่เกินไป รอสักครู่แล้วลองใหม่'
+  if (/expired|invalid/i.test(m)) return 'ลิงก์หรือรหัสใช้ไม่ได้หรือหมดอายุ ลองขอใหม่'
   return m
 }
 
@@ -71,7 +80,12 @@ function SignIn() {
   }
   const verify = async () => {
     setBusy(true); setErr('')
-    const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' })
+    const link = tokenFromLink(code)
+    const digits = code.replace(/\D/g, '')
+    if (!link && digits.length < 6) { setBusy(false); setErr('วางลิงก์จากอีเมล หรือพิมพ์รหัสตัวเลข'); return }
+    const { error } = link
+      ? await sb.auth.verifyOtp({ token_hash: link.token_hash, type: link.type })
+      : await sb.auth.verifyOtp({ email: email.trim(), token: digits, type: 'email' })
     setBusy(false)
     if (error) setErr(thaiError(error))
   }
@@ -80,18 +94,22 @@ function SignIn() {
     <Frame>
       {!sent ? (
         <>
-          <p className="muted" style={{ textAlign: 'center', margin: '0 0 8px' }}>ใส่อีเมล แล้วเราจะส่งรหัสเข้าใช้ให้ ไม่ต้องจำรหัสผ่าน</p>
+          <p className="muted" style={{ textAlign: 'center', margin: '0 0 8px' }}>ใส่อีเมล แล้วเราจะส่งลิงก์เข้าใช้ให้ ไม่ต้องจำรหัสผ่าน</p>
           <label htmlFor="g-email" className="muted" style={{ fontSize: 13 }}>อีเมล</label>
           <input id="g-email" className="field" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="you@example.com" style={{ background: 'var(--surface)' }} />
-          <button className="btn" disabled={busy} onClick={send}>{busy ? 'กำลังส่ง…' : 'ส่งรหัสเข้าใช้'}</button>
+          <button className="btn" disabled={busy} onClick={send}>{busy ? 'กำลังส่ง…' : 'ส่งลิงก์เข้าใช้'}</button>
         </>
       ) : (
         <>
-          <p className="muted" style={{ textAlign: 'center', margin: '0 0 8px' }}>ส่งรหัสไปที่ {email} แล้ว เปิดอีเมลแล้วพิมพ์รหัสที่นี่</p>
-          <label htmlFor="g-code" className="muted" style={{ fontSize: 13 }}>รหัสจากอีเมล</label>
-          <input id="g-code" className="field fig" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => e.key === 'Enter' && verify()} style={{ background: 'var(--surface)', fontSize: 24, letterSpacing: 6, textAlign: 'center' }} />
-          <button className="btn" disabled={busy || code.length < 6} onClick={verify}>{busy ? 'กำลังตรวจ…' : 'เข้าใช้'}</button>
-          <button className="btn quiet" onClick={() => { setSent(false); setCode('') }}>เปลี่ยนอีเมล หรือขอรหัสใหม่</button>
+          <p className="muted" style={{ textAlign: 'center', margin: '0 0 4px', lineHeight: 1.6 }}>ส่งอีเมลไปที่ {email} แล้ว</p>
+          <div className="group" style={{ padding: 14, fontSize: 14, lineHeight: 1.7 }}>
+            <b>เปิดแอปจากไอคอนบนหน้าจอโฮม?</b> ในอีเมล กดค้างที่ลิงก์ เลือก "คัดลอกลิงก์" แล้วกลับมาวางในช่องด้านล่าง<br />
+            <span className="muted">เปิดในเบราว์เซอร์อยู่ กดลิงก์ในอีเมลได้เลย</span>
+          </div>
+          <label htmlFor="g-code" className="muted" style={{ fontSize: 13 }}>ลิงก์หรือรหัสจากอีเมล</label>
+          <input id="g-code" className="field" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && verify()} placeholder="วางลิงก์ที่คัดลอกมา" style={{ background: 'var(--surface)' }} />
+          <button className="btn" disabled={busy || !code.trim()} onClick={verify}>{busy ? 'กำลังตรวจ…' : 'เข้าใช้'}</button>
+          <button className="btn quiet" onClick={() => { setSent(false); setCode('') }}>เปลี่ยนอีเมล หรือขอลิงก์ใหม่</button>
         </>
       )}
       {err && <p role="alert" style={{ color: 'var(--tomato)', textAlign: 'center', margin: 0 }}>{err}</p>}
