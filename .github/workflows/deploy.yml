@@ -23,8 +23,9 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # publishable key ใช้ในหน้าเว็บได้ สิทธิ์ระดับแถวในฐานข้อมูลเป็นตัวคุม (ห้ามใส่ secret key ที่นี่)
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://yzvplrfiybmpbdlwiekl.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_cqBPiYpdnw5uYW-dvgh4yQ_5PliURe2' }}
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with:

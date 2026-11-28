@@ -164,3 +164,15 @@ end $$;
 
 -- เปิดการซิงก์ทันทีให้ตารางที่สองคนต้องเห็นตรงกัน
 alter publication supabase_realtime add table debts, goals, transactions, daily_checks, members;
+
+-- ===== สิทธิ์การใช้ตาราง (เหมือน fix-01-permissions.sql) =====
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on all tables in schema public from anon;
+
+alter function is_member(uuid) set search_path = public;
+alter function create_household(text, text, text) set search_path = public;
+alter function join_household(text, text, text) set search_path = public;
+revoke execute on function is_member(uuid), create_household(text, text, text), join_household(text, text, text) from public, anon;
+grant execute on function is_member(uuid), create_household(text, text, text), join_household(text, text, text) to authenticated;
