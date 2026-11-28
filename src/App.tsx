@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { StoreProvider } from './store/store'
+import { StoreProvider, useStore } from './store/store'
+import { cloudEnabled } from './store/supabase'
+import Gate from './screens/Gate'
 import { CrayonDefs, ToastView } from './components/ui'
 import { QuickAdd, TabBar, TAB_ROUTES, type Route } from './components/nav'
 import type { TxKind } from './store/store'
@@ -18,12 +20,14 @@ const fromHash = (): Route => { const h = location.hash.replace('#', '').split('
 function Shell() {
   const [route, setRoute] = useState<Route>(fromHash)
   const [quick, setQuick] = useState<TxKind | null>(null)
+  const { ready } = useStore()
   useEffect(() => { const f = () => setRoute(fromHash()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f) }, [])
   const go = useCallback((r: Route) => { location.hash = r; setRoute(r); window.scrollTo({ top: 0 }) }, [])
   const screen = {
     home: <Home go={go} />, ledger: <Ledger />, save: <Save />, me: <Me go={go} />,
     journey: <Journey go={go} />, bonus: <Bonus go={go} />, 'add-debt': <AddDebt go={go} />, couple: <Couple go={go} />
   }[route]
+  if (!ready) return <div className="app"><div className="screen"><p className="muted" style={{ textAlign: 'center', marginTop: '40vh' }}>กำลังโหลดกระเป๋าของเรา…</p></div><ToastView /></div>
   return (
     <div className="app">
       <CrayonDefs />
@@ -36,5 +40,6 @@ function Shell() {
 }
 
 export default function App() {
-  return <StoreProvider><Shell /></StoreProvider>
+  if (!cloudEnabled) return <StoreProvider><Shell /></StoreProvider>
+  return <Gate>{(ctx) => <StoreProvider cloud={ctx}><Shell /></StoreProvider>}</Gate>
 }

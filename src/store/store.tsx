@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { computePlan, prepayOrder, splitBonus, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
 import { todayISO } from '../logic/dates'
+import { supabase } from './supabase'
+import { loadHousehold, newInvite, pushChanges, subscribe, type CloudCtx } from './cloud'
 
 export type TxKind = 'income' | 'expense'
 export type TxSource = 'manual' | 'debt' | 'goal' | 'bonus'
@@ -41,7 +43,7 @@ export interface AppState {
 }
 
 const KEY = 'krapao:v1'
-const uid = () => Math.random().toString(36).slice(2, 10)
+const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10))
 
 export const EXPENSE_CATS: Category[] = [
   { id: 'food', name: 'กับข้าว', kind: 'expense', color: 'var(--c-butter)', budget: 9000 },
@@ -100,7 +102,7 @@ function sample(): AppState {
   }
 }
 
-function empty(): AppState {
+export function empty(): AppState {
   const s = sample()
   return { ...s, debts: [], goals: [{ id: 'em', name: 'เงินฉุกเฉิน', target: 0, saved: 0, monthly: 0, who: 'both', emergency: true, owner: 'me' }], txs: [], days: {}, incomes: { me: 0, partner: 0 } }
 }
@@ -115,13 +117,68 @@ function load(): AppState {
 
 export interface Toast { id: number; text: string; undo?: () => void }
 
-function useAppStore() {
-  const [s, setS] = useState<AppState>(load)
+function useAppStore(cloud?: CloudCtx) {
+  const [s, setS] = useState<AppState>(() => (cloud ? { ...empty(), goals: [], inviteCode: '' } : load()))
+  const [ready, setReady] = useState(!cloud)
   const [toast, setToast] = useState<Toast | null>(null)
   const lastDeleted = useRef<Tx | null>(null)
   const timer = useRef<number | undefined>(undefined)
 
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* ignore */ } }, [s])
+  useEffect(() => { if (!cloud) try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* ignore */ } }, [s, cloud])
+
+  // ===== ซิงก์กับ Supabase =====
+  const ctx = useRef<CloudCtx | undefined>(cloud)
+  const synced = useRef<AppState | null>(null)
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const busy = useRef(0)
+
+  const reload = useCallback(async function reloadAll(): Promise<void> {
+    if (!ctx.current) return
+    if (busy.current > 0) { window.setTimeout(() => void reloadAll(), 600); return }
+    try {
+      const { state, ctx: next } = await loadHousehold(ctx.current, empty())
+      ctx.current = next
+      setS((prev) => { const st = { ...state, reminders: prev.reminders, freezes: prev.freezes, inviteCode: state.inviteCode || prev.inviteCode }; synced.current = st; return st })
+      setReady(true)
+    } catch (e) {
+      console.error(e)
+      setToast({ id: Date.now(), text: 'โหลดข้อมูลจากออนไลน์ไม่สำเร็จ ลองเปิดแอปใหม่อีกครั้ง' })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!cloud) return
+    void reload()
+    let t: number | undefined
+    const off = subscribe(cloud, () => { window.clearTimeout(t); t = window.setTimeout(() => void reload(), 400) })
+    const onFocus = () => { if (document.visibilityState === 'visible') void reload() }
+    document.addEventListener('visibilitychange', onFocus)
+    return () => { off(); window.clearTimeout(t); document.removeEventListener('visibilitychange', onFocus) }
+  }, [cloud, reload])
+
+  useEffect(() => {
+    const c = ctx.current
+    const prev = synced.current
+    if (!c || !ready || !prev || prev === s) return
+    synced.current = s
+    busy.current++
+    queue.current = queue.current
+      .then(() => pushChanges(c, prev, s))
+      .catch((e) => {
+        console.error(e)
+        setToast({ id: Date.now(), text: 'บันทึกขึ้นออนไลน์ไม่สำเร็จ กำลังโหลดข้อมูลล่าสุด' })
+        busy.current = 0
+        void reload()
+      })
+      .finally(() => { busy.current = Math.max(0, busy.current - 1) })
+  }, [s, ready, reload])
+
+  // รหัสเชิญจริง สร้างเมื่อแฟนยังไม่เข้าร่วม
+  useEffect(() => {
+    const c = ctx.current
+    if (!c || !ready || s.partner.joined || s.inviteCode) return
+    newInvite(c).then((code) => setS((st) => { const next = { ...st, inviteCode: code }; if (synced.current) synced.current = { ...synced.current, inviteCode: code }; return next })).catch(console.error)
+  }, [ready, s.partner.joined, s.inviteCode])
 
   const say = useCallback((text: string, undo?: () => void) => {
     window.clearTimeout(timer.current)
@@ -139,7 +196,11 @@ function useAppStore() {
   }
 
   const actions = useMemo(() => {
-    const withTx = (st: AppState, tx: Omit<Tx, 'id'>): AppState => markDay({ ...st, txs: [{ ...tx, id: uid() }, ...st.txs] }, tx.who)
+    // โหมดออนไลน์ บันทึกได้ในชื่อตัวเองเท่านั้น
+    const withTx = (st: AppState, raw: Omit<Tx, 'id'>): AppState => {
+      const tx = cloud ? { ...raw, who: 'me' as Who } : raw
+      return markDay({ ...st, txs: [{ ...tx, id: uid() }, ...st.txs] }, tx.who)
+    }
 
     const reverse = (st: AppState, tx: Tx, sign: 1 | -1): AppState => {
       if (tx.source === 'debt' && tx.refId) {
@@ -226,15 +287,16 @@ function useAppStore() {
         return next
       }),
       markNoSpend: () => { update((st) => markDay(st, st.actingAs)); say('บันทึกว่าวันนี้ไม่ได้ใช้เงินแล้ว') },
-      switchActing: (who: Who) => update((st) => ({ ...st, actingAs: who })),
-      joinPartner: () => { update((st) => ({ ...st, partner: { ...st.partner, joined: true } })); say('แฟนเข้าร่วมกระเป๋าแล้ว') },
-      resetSample: () => { setS(sample()); say('โหลดข้อมูลตัวอย่างแล้ว') },
-      resetEmpty: () => { setS(empty()); say('ล้างข้อมูลแล้ว เริ่มใหม่ได้เลย') },
+      switchActing: (who: Who) => { if (!cloud) update((st) => ({ ...st, actingAs: who })) },
+      joinPartner: () => { if (cloud) return; update((st) => ({ ...st, partner: { ...st.partner, joined: true } })); say('แฟนเข้าร่วมกระเป๋าแล้ว') },
+      resetSample: () => { if (cloud) return; setS(sample()); say('โหลดข้อมูลตัวอย่างแล้ว') },
+      resetEmpty: () => { if (cloud) return; setS(empty()); say('ล้างข้อมูลแล้ว เริ่มใหม่ได้เลย') },
+      signOut: async () => { await supabase?.auth.signOut(); location.hash = ''; location.reload() },
       say
     }
-  }, [update, say])
+  }, [update, say, cloud])
 
-  return { s, plan, actions, toast, dismissToast: () => setToast(null) }
+  return { s, plan, actions, toast, dismissToast: () => setToast(null), cloud: !!cloud, ready }
 }
 
 function close(d: Debt): Debt { return d.balance <= 0.5 ? { ...d, balance: 0, closedAt: d.closedAt ?? todayISO() } : d }
@@ -243,8 +305,8 @@ function reopen(d: Debt): Debt { return d.balance > 0.5 ? { ...d, closedAt: unde
 type Store = ReturnType<typeof useAppStore>
 const Ctx = createContext<Store | null>(null)
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const store = useAppStore()
+export function StoreProvider({ children, cloud }: { children: ReactNode; cloud?: CloudCtx }) {
+  const store = useAppStore(cloud)
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
 

@@ -5,7 +5,7 @@ import { Avatar } from './Home'
 import type { Route } from '../components/nav'
 
 export default function Couple({ go }: { go: (r: Route) => void }) {
-  const { s, plan, actions } = useStore()
+  const { s, plan, actions, cloud } = useStore()
   const [copied, setCopied] = useState(false)
   const link = `${location.origin}${location.pathname}#join=${s.inviteCode}`
   const copy = async () => {
@@ -34,11 +34,11 @@ export default function Couple({ go }: { go: (r: Route) => void }) {
           <h2 className="h2" style={{ maxWidth: 'calc(100% - 90px)' }}>ชวนแฟนมาใช้ด้วยกัน</h2>
           <p style={{ fontSize: 13, lineHeight: 1.6, margin: '8px 0 0' }}>แฟนสมัครบัญชีของตัวเอง แล้วกดลิงก์หรือใส่รหัสนี้ เข้ากระเป๋าเดียวกัน ข้อมูลส่วนกลางจะเห็นตรงกันทันที รหัสใช้ได้ 7 วัน</p>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, height: 52, marginTop: 12, padding: '0 6px 0 16px', borderRadius: 16, background: 'var(--surface)' }}>
-            <span className="fig" style={{ fontSize: 20 }}>{s.inviteCode}</span>
+            <span className="fig" style={{ fontSize: 20 }}>{s.inviteCode || 'กำลังสร้างรหัส…'}</span>
             <button className="chip" onClick={copy} style={{ background: copied ? 'var(--accent)' : 'var(--accent-soft)', color: copied ? 'var(--white)' : 'var(--accent)' }}>{copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}</button>
           </div>
           <button className="btn" onClick={share} style={{ marginTop: 12 }}>ส่งลิงก์เชิญ</button>
-          <button className="btn quiet" onClick={actions.joinPartner}>ลองให้แฟนเข้าร่วม (โหมดทดลองบนเครื่องนี้)</button>
+          {!cloud && <button className="btn quiet" onClick={actions.joinPartner}>ลองให้แฟนเข้าร่วม (โหมดทดลองบนเครื่องนี้)</button>}
         </div>
       )}
 
@@ -61,12 +61,14 @@ export default function Couple({ go }: { go: (r: Route) => void }) {
         <p className="small muted" style={{ margin: '12px 0 0', lineHeight: 1.6 }}>หนี้ร่วมกับค่าใช้จ่ายกระเป๋ากลาง ทั้งคู่เห็นเสมอ ส่วนที่ตั้งไม่ให้เห็นจะเข้ารหัสบนเครื่องของ{myName}ก่อนส่งขึ้นเซิร์ฟเวอร์</p>
       </div>
 
+      {!cloud && (<>
       <h2 className="small muted" style={{ margin: '22px 4px 8px', fontSize: 13, fontWeight: 500 }}>โหมดทดลองบนเครื่องนี้</h2>
       <div className="group" style={{ padding: 16 }}>
         <div style={{ fontSize: 14 }}>กำลังใช้แอปในฐานะ</div>
         <div style={{ marginTop: 6 }}><Seg label="ใช้ในฐานะ" value={s.actingAs} onChange={(v) => actions.switchActing(v)} options={[['me', s.me.name], ['partner', s.partner.name]]} /></div>
         <p className="small muted" style={{ margin: '10px 0 0', lineHeight: 1.6 }}>ระหว่างยังไม่ได้ต่อฐานข้อมูลออนไลน์ สลับตรงนี้เพื่อดูว่าแต่ละคนเห็นอะไร และลองสตรีคคู่ได้</p>
       </div>
+      </>)}
     </div>
   )
 }

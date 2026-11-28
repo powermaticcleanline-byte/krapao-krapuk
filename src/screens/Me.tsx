@@ -8,7 +8,7 @@ import type { Route } from '../components/nav'
 type Panel = '' | 'income' | 'budget' | 'plan'
 
 export default function Me({ go }: { go: (r: Route) => void }) {
-  const { s, plan, actions } = useStore()
+  const { s, plan, actions, cloud } = useStore()
   const [panel, setPanel] = useState<Panel>('')
   const now = new Date()
   const payday = lastBusinessDay(now.getFullYear(), now.getMonth())
@@ -58,10 +58,14 @@ export default function Me({ go }: { go: (r: Route) => void }) {
 
       <Group title="ข้อมูล">
         <Row icon={ICON.file} tint="var(--c-mint)" title="ส่งออกข้อมูลทั้งหมด" value="ไฟล์ JSON" onClick={exportData} />
+        {cloud ? (
+          <Row icon={ICON.close} tint="var(--c-rose)" title="ออกจากระบบ" value="" color="var(--tomato)" onClick={() => { if (confirm('ออกจากระบบบนเครื่องนี้? ข้อมูลยังอยู่ในกระเป๋าออนไลน์')) void actions.signOut() }} />
+        ) : (<>
         <Row icon={ICON.refresh} tint="var(--c-butter)" title="โหลดข้อมูลตัวอย่าง" value="" onClick={() => { if (confirm('แทนที่ข้อมูลทั้งหมดด้วยข้อมูลตัวอย่าง?')) actions.resetSample() }} />
         <Row icon={ICON.close} tint="var(--c-rose)" title="ล้างข้อมูล เริ่มใหม่" value="" color="var(--tomato)" onClick={() => { if (confirm('ลบข้อมูลทั้งหมดในเครื่องนี้ ย้อนกลับไม่ได้ ต้องการต่อไหม?')) actions.resetEmpty() }} />
+        </>)}
       </Group>
-      <p className="small muted" style={{ textAlign: 'center', marginTop: 20 }}>กระเป๋ากระปุก เวอร์ชัน 0.1 ข้อมูลเก็บในเครื่องนี้</p>
+      <p className="small muted" style={{ textAlign: 'center', marginTop: 20 }}>กระเป๋ากระปุก เวอร์ชัน 0.2 {cloud ? 'ซิงก์กับกระเป๋าออนไลน์' : 'ข้อมูลเก็บในเครื่องนี้'}</p>
 
       {panel && (
         <div role="region" aria-label={panel} style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'var(--bg)', overflowY: 'auto', animation: 'slidein .35s cubic-bezier(.2,.9,.25,1)' }}>
