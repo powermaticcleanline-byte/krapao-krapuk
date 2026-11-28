@@ -17,7 +17,13 @@ function tokenFromLink(text: string): { token_hash: string; type: 'magiclink' | 
 }
 const thaiError = (e: unknown) => {
   const m = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
-  if (/rate limit|security purposes/i.test(m)) return 'ขอลิงก์ถี่เกินไป รอสักครู่แล้วลองใหม่'
+  const sec = m.match(/after (\d+) seconds/)?.[1]
+  if (sec) return `รออีก ${sec} วินาทีแล้วลองใหม่`
+  if (/rate limit/i.test(m)) return 'ส่งอีเมลครบโควตาชั่วโมงนี้แล้ว (Supabase ฟรีส่งได้ไม่กี่ฉบับ) ใช้รหัสผ่านแทนได้เลย'
+  if (/invalid login credentials/i.test(m)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง ถ้ายังไม่เคยสมัคร ให้เลือก "สมัครใหม่"'
+  if (/already registered/i.test(m)) return 'อีเมลนี้สมัครแล้ว เลือก "มีบัญชีแล้ว" แล้วเข้าใช้ได้เลย'
+  if (/password should be/i.test(m)) return 'รหัสผ่านต้องยาวอย่างน้อย 6 ตัว'
+  if (/email not confirmed/i.test(m)) return 'บัญชีนี้ยังไม่ได้ยืนยันอีเมล ให้เจ้าของโปรเจกต์ปิด "Confirm email" ใน Supabase'
   if (/expired|invalid/i.test(m)) return 'ลิงก์หรือรหัสใช้ไม่ได้หรือหมดอายุ ลองขอใหม่'
   return m
 }
@@ -63,6 +69,47 @@ export default function Gate({ children }: { children: (ctx: CloudCtx) => ReactN
 
 function SignIn() {
   const sb = supabase!
+  const [useLink, setUseLink] = useState(false)
+  const [mode, setMode] = useState<'in' | 'up'>(() => { try { return localStorage.getItem('krapao:email') ? 'in' : 'up' } catch { return 'up' } })
+  const [email, setEmail] = useState(() => { try { return localStorage.getItem('krapao:email') ?? '' } catch { return '' } })
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (useLink) return <LinkSignIn back={() => setUseLink(false)} />
+
+  const go = async () => {
+    const e = email.trim()
+    if (!/^\S+@\S+\.\S+$/.test(e)) { setErr('ใส่อีเมลให้ถูกต้องก่อน'); return }
+    if (pw.length < 6) { setErr('รหัสผ่านต้องยาวอย่างน้อย 6 ตัว'); return }
+    setBusy(true); setErr('')
+    try { localStorage.setItem('krapao:email', e) } catch { /* ignore */ }
+    if (mode === 'in') {
+      const { error } = await sb.auth.signInWithPassword({ email: e, password: pw })
+      if (error) setErr(thaiError(error))
+    } else {
+      const { data, error } = await sb.auth.signUp({ email: e, password: pw })
+      if (error) setErr(thaiError(error))
+      else if (!data.session) setErr('สมัครแล้ว แต่ Supabase ยังให้ยืนยันอีเมลก่อน ให้เจ้าของโปรเจกต์ปิด "Confirm email" แล้วกดเข้าใช้อีกครั้ง')
+    }
+    setBusy(false)
+  }
+
+  return (
+    <Frame>
+      <Seg label="บัญชี" value={mode} onChange={(v) => { setMode(v); setErr('') }} options={[['in', 'มีบัญชีแล้ว'], ['up', 'สมัครใหม่']]} />
+      <label htmlFor="p-email" className="muted" style={{ fontSize: 13, marginTop: 8 }}>อีเมล</label>
+      <input id="p-email" className="field" type="email" inputMode="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" style={{ background: 'var(--surface)' }} />
+      <label htmlFor="p-pw" className="muted" style={{ fontSize: 13 }}>{mode === 'up' ? 'ตั้งรหัสผ่าน (อย่างน้อย 6 ตัว)' : 'รหัสผ่าน'}</label>
+      <input id="p-pw" className="field" type="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} style={{ background: 'var(--surface)' }} />
+      <button className="btn" disabled={busy} onClick={go}>{busy ? 'รอสักครู่…' : mode === 'up' ? 'สมัครและเข้าใช้' : 'เข้าใช้'}</button>
+      {err && <p role="alert" style={{ color: 'var(--tomato)', textAlign: 'center', margin: 0 }}>{err}</p>}
+      <button className="btn quiet" onClick={() => setUseLink(true)}>ลืมรหัสผ่าน? เข้าด้วยลิงก์ทางอีเมล</button>
+    </Frame>
+  )
+}
+
+function LinkSignIn({ back }: { back: () => void }) {
+  const sb = supabase!
   const [email, setEmail] = useState(() => { try { return localStorage.getItem('krapao:email') ?? '' } catch { return '' } })
   // จำว่าส่งลิงก์ไปแล้ว เผื่อ iPhone ปิดแอปตอนสลับไปเปิดอีเมล
   const [sent, setSentState] = useState(() => { try { return Date.now() - Number(localStorage.getItem('krapao:sentAt') ?? 0) < 3600_000 } catch { return false } })
@@ -101,6 +148,7 @@ function SignIn() {
           <label htmlFor="g-email" className="muted" style={{ fontSize: 13 }}>อีเมล</label>
           <input id="g-email" className="field" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="you@example.com" style={{ background: 'var(--surface)' }} />
           <button className="btn" disabled={busy} onClick={send}>{busy ? 'กำลังส่ง…' : 'ส่งลิงก์เข้าใช้'}</button>
+          <button className="btn quiet" onClick={back}>กลับไปใช้รหัสผ่าน</button>
         </>
       ) : (
         <>
