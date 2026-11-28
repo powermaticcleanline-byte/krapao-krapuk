@@ -1,0 +1,266 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { computePlan, prepayOrder, splitBonus, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
+import { todayISO } from '../logic/dates'
+
+export type TxKind = 'income' | 'expense'
+export type TxSource = 'manual' | 'debt' | 'goal' | 'bonus'
+
+export interface Tx {
+  id: string
+  date: string
+  kind: TxKind
+  cat: string
+  amount: number
+  who: Who
+  note: string
+  source: TxSource
+  refId?: string
+  private?: boolean
+}
+
+export interface Snapshot { debtId: string; date: string; before: number; after: number }
+
+export interface AppState {
+  version: 1
+  me: { name: string; initial: string }
+  partner: { name: string; initial: string; joined: boolean }
+  actingAs: Who
+  incomes: Incomes
+  debts: Debt[]
+  goals: Goal[]
+  categories: Category[]
+  txs: Tx[]
+  rules: Rules
+  bonusMix: [number, number, number]
+  days: Record<string, { me?: boolean; partner?: boolean }>
+  freezes: string[]
+  snapshots: Snapshot[]
+  reminders: { due: boolean; payday: boolean; recap: boolean; lock: boolean; hideHome: boolean }
+  privacy: { debts: Visibility; salary: 'show' | 'range' | 'hidden' }
+  inviteCode: string
+}
+
+const KEY = 'krapao:v1'
+const uid = () => Math.random().toString(36).slice(2, 10)
+
+export const EXPENSE_CATS: Category[] = [
+  { id: 'food', name: 'กับข้าว', kind: 'expense', color: 'var(--c-butter)', budget: 9000 },
+  { id: 'util', name: 'น้ำไฟเน็ต', kind: 'expense', color: 'var(--c-sky)', budget: 3200 },
+  { id: 'travel', name: 'เดินทาง', kind: 'expense', color: 'var(--c-mint)', budget: 4000 },
+  { id: 'house', name: 'ของใช้บ้าน', kind: 'expense', color: 'var(--c-lilac)', budget: 2500 },
+  { id: 'misc', name: 'จิปาถะ', kind: 'expense', color: 'var(--c-rose)', budget: 3000 },
+  { id: 'debt', name: 'จ่ายหนี้', kind: 'system', color: 'var(--c-sand)', budget: 0 },
+  { id: 'jar', name: 'หยอดกระปุก', kind: 'system', color: 'var(--pig)', budget: 0 },
+  { id: 'salary', name: 'เงินเดือน', kind: 'income', color: 'var(--c-mint)', budget: 0 },
+  { id: 'bonus', name: 'เงินพิเศษ', kind: 'income', color: 'var(--c-butter)', budget: 0 },
+  { id: 'side', name: 'รายได้เสริม', kind: 'income', color: 'var(--c-sky)', budget: 0 },
+  { id: 'other', name: 'อื่นๆ', kind: 'income', color: 'var(--c-sand)', budget: 0 }
+]
+
+function sample(): AppState {
+  const t = new Date()
+  const d = (back: number) => { const x = new Date(t); x.setDate(x.getDate() - back); return x.toISOString().slice(0, 10) }
+  const days: AppState['days'] = {}
+  for (let i = 1; i <= 12; i++) days[d(i)] = { me: true, partner: true }
+  days[d(0)] = { me: true }
+  return {
+    version: 1,
+    me: { name: 'ฉัน', initial: 'ฉ' },
+    partner: { name: 'แฟน', initial: 'ฟ', joined: false },
+    actingAs: 'me',
+    incomes: { me: 35000, partner: 28000 },
+    debts: [
+      { id: 'card', name: 'บัตรเครดิต', kind: 'card', owner: 'me', original: 32000, balance: 32000, ratePct: 16, minPct: 10, limit: 80000, dueDay: 5, visibility: 'all' },
+      { id: 'pers', name: 'สินเชื่อส่วนบุคคล', kind: 'installment', owner: 'me', original: 90000, balance: 58500, ratePct: 20.16, installment: 4200, termsLeft: 16, dueDay: 15, visibility: 'all' },
+      { id: 'car', name: 'ผ่อนรถ', kind: 'hirePurchase', owner: 'partner', original: 411500, balance: 214000, ratePct: 2.79, installment: 7450, termsLeft: 29, dueDay: 10, visibility: 'all' },
+      { id: 'home', name: 'ผ่อนบ้าน', kind: 'installment', owner: 'both', original: 1256000, balance: 980000, ratePct: 3.9, installment: 8900, dueDay: 1, visibility: 'all' }
+    ],
+    goals: [
+      { id: 'em', name: 'เงินฉุกเฉิน', target: 65100, saved: 8000, monthly: 3000, who: 'both', emergency: true, owner: 'me' },
+      { id: 'trip', name: 'ทริปของเรา', target: 40000, saved: 6500, monthly: 2000, who: 'both', owner: 'me' },
+      { id: 'gift', name: 'ของขวัญครบรอบ', target: 5000, saved: 1200, monthly: 500, who: 'me', secret: true, owner: 'me' }
+    ],
+    categories: EXPENSE_CATS.map((c) => ({ ...c })),
+    txs: [
+      { id: uid(), date: d(0), kind: 'expense', cat: 'กับข้าว', amount: 420, who: 'me', note: 'กับข้าวตลาดเช้า', source: 'manual' },
+      { id: uid(), date: d(1), kind: 'expense', cat: 'จิปาถะ', amount: 180, who: 'partner', note: 'ชานมไข่มุก', source: 'manual' },
+      { id: uid(), date: d(2), kind: 'expense', cat: 'เดินทาง', amount: 1200, who: 'partner', note: 'เติมน้ำมัน', source: 'manual' },
+      { id: uid(), date: d(4), kind: 'expense', cat: 'น้ำไฟเน็ต', amount: 899, who: 'me', note: 'ค่าเน็ตบ้าน', source: 'manual' },
+      { id: uid(), date: d(4), kind: 'expense', cat: 'ของใช้บ้าน', amount: 650, who: 'me', note: 'ผงซักฟอก ทิชชู่', source: 'manual' },
+      { id: uid(), date: d(6), kind: 'income', cat: 'รายได้เสริม', amount: 1200, who: 'partner', note: 'ขายเสื้อมือสอง', source: 'manual' }
+    ],
+    rules: { prepayPct: 70, method: 'avalanche', split: 'ratio', customTransfer: { me: 30000, partner: 25000 }, emergencyBoost: true },
+    bonusMix: [50, 30, 20],
+    days,
+    freezes: [],
+    snapshots: [],
+    reminders: { due: true, payday: true, recap: false, lock: true, hideHome: false },
+    privacy: { debts: 'total', salary: 'show' },
+    inviteCode: 'KRP-' + Math.floor(1000 + Math.random() * 9000)
+  }
+}
+
+function empty(): AppState {
+  const s = sample()
+  return { ...s, debts: [], goals: [{ id: 'em', name: 'เงินฉุกเฉิน', target: 0, saved: 0, monthly: 0, who: 'both', emergency: true, owner: 'me' }], txs: [], days: {}, incomes: { me: 0, partner: 0 } }
+}
+
+function load(): AppState {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) { const s = JSON.parse(raw); if (s.version === 1) return s }
+  } catch { /* storage blocked: start fresh */ }
+  return sample()
+}
+
+export interface Toast { id: number; text: string; undo?: () => void }
+
+function useAppStore() {
+  const [s, setS] = useState<AppState>(load)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const lastDeleted = useRef<Tx | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* ignore */ } }, [s])
+
+  const say = useCallback((text: string, undo?: () => void) => {
+    window.clearTimeout(timer.current)
+    setToast({ id: Date.now(), text, undo })
+    timer.current = window.setTimeout(() => setToast(null), undo ? 5000 : 2400)
+  }, [])
+
+  const plan: MonthPlan = useMemo(() => computePlan(s), [s])
+
+  const update = useCallback((fn: (draft: AppState) => AppState) => setS((prev) => fn(prev)), [])
+
+  const markDay = (st: AppState, who: Who): AppState => {
+    const k = todayISO()
+    return { ...st, days: { ...st.days, [k]: { ...st.days[k], [who]: true } } }
+  }
+
+  const actions = useMemo(() => {
+    const withTx = (st: AppState, tx: Omit<Tx, 'id'>): AppState => markDay({ ...st, txs: [{ ...tx, id: uid() }, ...st.txs] }, tx.who)
+
+    const reverse = (st: AppState, tx: Tx, sign: 1 | -1): AppState => {
+      if (tx.source === 'debt' && tx.refId) {
+        return { ...st, debts: st.debts.map((d) => d.id === tx.refId ? reopen({ ...d, balance: Math.max(0, d.balance + sign * tx.amount) }) : d) }
+      }
+      if (tx.source === 'goal' && tx.refId) {
+        return { ...st, goals: st.goals.map((g) => g.id === tx.refId ? { ...g, saved: Math.max(0, g.saved - sign * tx.amount) } : g) }
+      }
+      return st
+    }
+
+    return {
+      addTx: (tx: Omit<Tx, 'id' | 'who' | 'date' | 'source'> & { who?: Who }) => {
+        update((st) => withTx(st, { ...tx, who: tx.who ?? st.actingAs, date: todayISO(), source: 'manual' }))
+        say(`บันทึก${tx.kind === 'income' ? 'รายรับ' : 'รายจ่าย'} ฿${tx.amount.toLocaleString('en-US')} แล้ว`)
+      },
+      editTxAmount: (id: string, amount: number) => update((st) => {
+        const tx = st.txs.find((t) => t.id === id)
+        if (!tx) return st
+        // คืนผลของยอดเดิม แล้วใส่ผลของยอดใหม่ เพื่อให้หนี้และกระปุกตรงกับรายการเสมอ
+        let next = reverse(st, tx, 1)
+        next = reverse(next, { ...tx, amount }, -1)
+        return { ...next, txs: next.txs.map((t) => (t.id === id ? { ...t, amount } : t)) }
+      }),
+      deleteTx: (id: string) => {
+        update((st) => {
+          const tx = st.txs.find((t) => t.id === id)
+          if (!tx) return st
+          lastDeleted.current = tx
+          return { ...reverse(st, tx, 1), txs: st.txs.filter((t) => t.id !== id) }
+        })
+        say('ลบรายการแล้ว', () => {
+          const tx = lastDeleted.current
+          if (!tx) return
+          update((st) => ({ ...reverse(st, tx, -1), txs: [tx, ...st.txs].sort((a, b) => b.date.localeCompare(a.date)) }))
+          lastDeleted.current = null
+          setToast(null)
+        })
+      },
+      payDebt: (id: string, amount: number) => update((st) => {
+        const d = st.debts.find((x) => x.id === id)
+        if (!d || amount <= 0) return st
+        const pay = Math.min(amount, d.balance)
+        const debts = st.debts.map((x) => x.id === id ? close({ ...x, balance: x.balance - pay, termsLeft: x.termsLeft ? Math.max(0, x.termsLeft - 1) : x.termsLeft }) : x)
+        return withTx({ ...st, debts }, { kind: 'expense', cat: 'จ่ายหนี้', amount: pay, who: st.actingAs, note: d.name, source: 'debt', refId: id, date: todayISO() })
+      }),
+      setDebtBalance: (id: string, balance: number) => update((st) => {
+        const d = st.debts.find((x) => x.id === id)
+        if (!d) return st
+        return { ...st, snapshots: [...st.snapshots, { debtId: id, date: todayISO(), before: d.balance, after: balance }], debts: st.debts.map((x) => x.id === id ? close(reopen({ ...x, balance })) : x) }
+      }),
+      addDebt: (d: Omit<Debt, 'id'>) => { update((st) => ({ ...st, debts: [...st.debts, { ...d, id: uid() }] })); say(`เพิ่ม${d.name}แล้ว`) },
+      updateDebt: (id: string, patch: Partial<Debt>) => update((st) => ({ ...st, debts: st.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
+      deposit: (goalId: string, amount: number) => update((st) => {
+        const g = st.goals.find((x) => x.id === goalId)
+        if (!g || amount <= 0) return st
+        const goals = st.goals.map((x) => (x.id === goalId ? { ...x, saved: x.saved + amount } : x))
+        return withTx({ ...st, goals }, { kind: 'expense', cat: 'หยอดกระปุก', amount, who: st.actingAs, note: g.name, source: 'goal', refId: goalId, private: !!g.secret, date: todayISO() })
+      }),
+      addGoal: (g: Omit<Goal, 'id'>) => update((st) => ({ ...st, goals: [...st.goals, { ...g, id: uid() }] })),
+      updateGoal: (id: string, patch: Partial<Goal>) => update((st) => ({ ...st, goals: st.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
+      setIncome: (who: Who, n: number) => update((st) => ({ ...st, incomes: { ...st.incomes, [who]: n } })),
+      setBudget: (catId: string, n: number) => update((st) => ({ ...st, categories: st.categories.map((c) => (c.id === catId ? { ...c, budget: n } : c)) })),
+      setRules: (patch: Partial<Rules>) => update((st) => ({ ...st, rules: { ...st.rules, ...patch } })),
+      setBonusMix: (mix: [number, number, number]) => update((st) => ({ ...st, bonusMix: mix })),
+      setReminder: (k: keyof AppState['reminders'], v: boolean) => update((st) => ({ ...st, reminders: { ...st.reminders, [k]: v } })),
+      setPrivacy: (patch: Partial<AppState['privacy']>) => update((st) => ({ ...st, privacy: { ...st.privacy, ...patch } })),
+      applyBonus: (amount: number, kindLabel: string, who: Who, mix: [number, number, number]) => update((st) => {
+        const split = splitBonus(amount, mix)
+        let next = withTx(st, { kind: 'income', cat: 'เงินพิเศษ', amount, who, note: kindLabel, source: 'bonus', date: todayISO() })
+        let left = split.pay
+        for (const d of prepayOrder(next.debts, next.rules.method)) {
+          if (left <= 0) break
+          const pay = Math.min(left, d.balance)
+          next = { ...next, debts: next.debts.map((x) => (x.id === d.id ? close({ ...x, balance: x.balance - pay }) : x)) }
+          next = withTx(next, { kind: 'expense', cat: 'จ่ายหนี้', amount: pay, who, note: `โปะ${d.name}ด้วย${kindLabel}`, source: 'debt', refId: d.id, date: todayISO() })
+          left -= pay
+        }
+        const jar = next.goals.find((g) => g.emergency && g.saved < g.target) ?? next.goals.find((g) => !g.secret && g.saved < g.target)
+        if (jar && split.save > 0) {
+          next = { ...next, goals: next.goals.map((g) => (g.id === jar.id ? { ...g, saved: g.saved + split.save } : g)) }
+          next = withTx(next, { kind: 'expense', cat: 'หยอดกระปุก', amount: split.save, who, note: `${jar.name}จาก${kindLabel}`, source: 'goal', refId: jar.id, date: todayISO() })
+        }
+        return next
+      }),
+      markNoSpend: () => { update((st) => markDay(st, st.actingAs)); say('บันทึกว่าวันนี้ไม่ได้ใช้เงินแล้ว') },
+      switchActing: (who: Who) => update((st) => ({ ...st, actingAs: who })),
+      joinPartner: () => { update((st) => ({ ...st, partner: { ...st.partner, joined: true } })); say('แฟนเข้าร่วมกระเป๋าแล้ว') },
+      resetSample: () => { setS(sample()); say('โหลดข้อมูลตัวอย่างแล้ว') },
+      resetEmpty: () => { setS(empty()); say('ล้างข้อมูลแล้ว เริ่มใหม่ได้เลย') },
+      say
+    }
+  }, [update, say])
+
+  return { s, plan, actions, toast, dismissToast: () => setToast(null) }
+}
+
+function close(d: Debt): Debt { return d.balance <= 0.5 ? { ...d, balance: 0, closedAt: d.closedAt ?? todayISO() } : d }
+function reopen(d: Debt): Debt { return d.balance > 0.5 ? { ...d, closedAt: undefined } : d }
+
+type Store = ReturnType<typeof useAppStore>
+const Ctx = createContext<Store | null>(null)
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const store = useAppStore()
+  return <Ctx.Provider value={store}>{children}</Ctx.Provider>
+}
+
+export function useStore(): Store {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useStore outside StoreProvider')
+  return v
+}
+
+export const baht = (n: number) => '฿' + Math.round(n).toLocaleString('en-US')
+export const whoName = (s: AppState, w: Who | 'both') => (w === 'both' ? 'เราสองคน' : w === 'me' ? s.me.name : s.partner.name)
+
+/** ข้อมูลที่ผู้ใช้ที่กำลังใช้อยู่มองเห็นได้ ตามสิทธิ์การมองเห็น */
+export function visibleTxs(s: AppState): Tx[] {
+  return s.txs.filter((t) => !t.private || t.who === s.actingAs)
+}
+export function visibleGoals(s: AppState): Goal[] {
+  return s.goals.filter((g) => !g.secret || g.owner === s.actingAs)
+}

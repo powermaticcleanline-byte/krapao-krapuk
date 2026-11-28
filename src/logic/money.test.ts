@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { computePlan, minPayment, monthlyInterest, simulatePayoff, solveAnnualRate, splitBonus, paidFraction, type Debt, type Goal, type Category, type Rules } from './money'
+import { lastBusinessDay, coupleStreak, iso } from './dates'
+
+const debts: Debt[] = [
+  { id: 'card', name: 'บัตรเครดิต', kind: 'card', owner: 'me', original: 32000, balance: 32000, ratePct: 16, minPct: 10, dueDay: 5, visibility: 'all' },
+  { id: 'pers', name: 'สินเชื่อส่วนบุคคล', kind: 'installment', owner: 'me', original: 90000, balance: 58500, ratePct: 22, installment: 4200, termsLeft: 16, dueDay: 15, visibility: 'total' },
+  { id: 'car', name: 'ผ่อนรถ', kind: 'hirePurchase', owner: 'partner', original: 411500, balance: 214000, ratePct: 2.79, installment: 7450, dueDay: 10, visibility: 'all' },
+  { id: 'home', name: 'ผ่อนบ้าน', kind: 'installment', owner: 'both', original: 1256000, balance: 980000, ratePct: 3.9, installment: 8900, dueDay: 1, visibility: 'all' }
+]
+const cats: Category[] = [
+  { id: 'food', name: 'กับข้าว', kind: 'expense', color: '', budget: 9000 },
+  { id: 'util', name: 'น้ำไฟเน็ต', kind: 'expense', color: '', budget: 3200 },
+  { id: 'trip', name: 'เดินทาง', kind: 'expense', color: '', budget: 4000 },
+  { id: 'home', name: 'ของใช้บ้าน', kind: 'expense', color: '', budget: 2500 },
+  { id: 'misc', name: 'จิปาถะ', kind: 'expense', color: '', budget: 3000 }
+]
+const goals: Goal[] = [
+  { id: 'em', name: 'เงินฉุกเฉิน', target: 65100, saved: 8000, monthly: 3000, who: 'both', emergency: true, owner: 'me' },
+  { id: 'trip', name: 'ทริป', target: 40000, saved: 6500, monthly: 2000, who: 'both', owner: 'me' },
+  { id: 'gift', name: 'ของขวัญ', target: 5000, saved: 1200, monthly: 500, who: 'me', secret: true, owner: 'me' }
+]
+const rules: Rules = { prepayPct: 70, method: 'avalanche', split: 'ratio', customTransfer: { me: 0, partner: 0 }, emergencyBoost: false }
+
+describe('debt basics', () => {
+  it('card minimum is % of balance with a floor', () => {
+    expect(minPayment(debts[0])).toBe(3200)
+    expect(minPayment({ ...debts[0], balance: 1000 })).toBe(500)
+    expect(minPayment({ ...debts[0], balance: 300 })).toBe(300)
+  })
+  it('installment minimum is the installment, capped at balance', () => {
+    expect(minPayment(debts[1])).toBe(4200)
+    expect(minPayment({ ...debts[1], balance: 1000 })).toBe(1000)
+  })
+  it('hire purchase has no extra interest; card interest is daily', () => {
+    expect(monthlyInterest(debts[2])).toBe(0)
+    expect(Math.round(monthlyInterest(debts[0]))).toBe(421)
+  })
+  it('solves the hidden rate of an installment loan', () => {
+    const r = solveAnnualRate(58500, 4200, 16)
+    expect(r).toBeGreaterThan(19.5)
+    expect(r).toBeLessThan(21)
+  })
+})
+
+describe('monthly plan', () => {
+  it('matches the preview example: mins, savings, prepay into the 22% loan', () => {
+    const p = computePlan({ incomes: { me: 35000, partner: 28000 }, debts, goals, categories: cats, rules })
+    expect(p.mins).toBe(23750)
+    expect(p.save).toBe(5000) // secret jar excluded
+    expect(p.free).toBe(63000 - 21700 - 23750 - 5000)
+    expect(p.extra).toBe(Math.floor(p.free * 0.7 / 100) * 100)
+    expect(p.lines.find((l) => l.id === 'pers')!.extra).toBe(p.extra)
+    expect(p.transfer.me + p.transfer.partner).toBe(21700 + 23750 + 5000 + p.extra)
+  })
+  it('emergency boost takes half the prepay while the fund is under one month of budget', () => {
+    const p = computePlan({ incomes: { me: 35000, partner: 28000 }, debts, goals, categories: cats, rules: { ...rules, emergencyBoost: true } })
+    expect(p.emergencyTopUp).toBeGreaterThan(0)
+    expect(p.emergencyTopUp + p.extra).toBeLessThanOrEqual(Math.floor(p.free * 0.7 / 100) * 100)
+  })
+  it('flags a shortfall', () => {
+    const p = computePlan({ incomes: { me: 20000, partner: 10000 }, debts, goals, categories: cats, rules })
+    expect(p.short).toBeGreaterThan(0)
+    expect(p.extra).toBe(0)
+  })
+  it('never prepays hire purchase', () => {
+    const p = computePlan({ incomes: { me: 300000, partner: 0 }, debts, goals, categories: cats, rules: { ...rules, prepayPct: 100 } })
+    expect(p.lines.find((l) => l.id === 'car')!.extra).toBe(0)
+  })
+})
+
+describe('payoff simulation', () => {
+  it('closes the 22% loan first and a lump sum makes it sooner', () => {
+    const base = simulatePayoff(debts, 8400, 'avalanche')
+    const bonus = simulatePayoff(debts, 8400, 'avalanche', 20000)
+    expect(base.closeMonth.pers).toBeLessThan(base.closeMonth.card)
+    expect(bonus.months).toBeLessThanOrEqual(base.months)
+    expect(bonus.interest).toBeLessThan(base.interest)
+  })
+})
+
+describe('helpers', () => {
+  it('splits a bonus in hundreds', () => expect(splitBonus(12345, [50, 30, 20])).toEqual({ pay: 6100, save: 3700, treat: 2545 }))
+  it('paid fraction', () => expect(Math.round(paidFraction(debts) * 100)).toBe(28))
+  it('payday is the last business day, before weekends and 31 Dec', () => {
+    expect(iso(lastBusinessDay(2026, 10))).toBe('2026-11-30') // Mon
+    expect(iso(lastBusinessDay(2026, 4))).toBe('2026-05-29') // 31 May is Sun, 30 Sat
+    expect(iso(lastBusinessDay(2026, 11))).toBe('2026-12-30') // 31 Dec holiday
+  })
+  it('couple streak counts only days both logged', () => {
+    const days = { '2026-11-28': { me: true }, '2026-11-27': { me: true, partner: true }, '2026-11-26': { me: true, partner: true }, '2026-11-25': { me: true } }
+    expect(coupleStreak(days, new Date(2026, 10, 28))).toBe(2)
+  })
+})
