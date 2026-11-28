@@ -37,7 +37,7 @@ export function Icon({ d, size = 20, width = 2, style }: { d: string; size?: num
 }
 
 const B = import.meta.env.BASE_URL
-export const SEAMUS = { happy: `${B}seamus/seamus-happy.webp`, alert: `${B}seamus/seamus-alert.webp`, cozy: `${B}seamus/seamus-cozy.webp` }
+export const SEAMUS = { happy: `${B}seamus/seamus-happy.webp`, alert: `${B}seamus/seamus-alert.webp`, cozy: `${B}seamus/seamus-cozy.webp`, welcome: `${B}seamus/seamus-welcome.webp`, ledger: `${B}seamus/seamus-ledger.webp` }
 
 /** ตัวกรองลายสีเทียน ใช้กับของตกแต่งเล็กๆ เท่านั้น ใส่ไว้ครั้งเดียวที่รากแอป */
 export function CrayonDefs() {

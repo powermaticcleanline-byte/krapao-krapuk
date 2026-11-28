@@ -28,11 +28,11 @@ const thaiError = (e: unknown) => {
   return m
 }
 
-function Frame({ children, mascot = SEAMUS.happy }: { children: ReactNode; mascot?: string }) {
+function Frame({ children, mascot = SEAMUS.welcome }: { children: ReactNode; mascot?: string }) {
   return (
     <div className="app">
       <div className="screen" style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: '100dvh' }}>
-        <img src={mascot} alt="" width={120} height={120} style={{ alignSelf: 'center', marginTop: 32, objectFit: 'contain' }} />
+        <img className="mascot jump" src={mascot} alt="" width={176} height={176} style={{ alignSelf: 'center', marginTop: 20, objectFit: 'contain' }} />
         <h1 className="fig" style={{ textAlign: 'center', fontSize: 28, margin: '4px 0 0' }}>กระเป๋ากระปุก</h1>
         {children}
       </div>
@@ -190,7 +190,7 @@ function Setup({ err: initialErr, onDone }: { err: string; onDone: (h: string) =
   }
 
   return (
-    <Frame mascot={SEAMUS.cozy}>
+    <Frame mascot={SEAMUS.ledger}>
       <Seg label="เริ่มต้น" value={mode} onChange={setMode} options={[['new', 'สร้างกระเป๋าใหม่'], ['join', 'มีรหัสเชิญจากแฟน']]} />
       <label htmlFor="g-name" className="muted" style={{ fontSize: 13, marginTop: 8 }}>ชื่อเล่นของคุณ</label>
       <input id="g-name" className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ต้น" style={{ background: 'var(--surface)' }} />
