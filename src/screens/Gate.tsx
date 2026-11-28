@@ -64,7 +64,9 @@ export default function Gate({ children }: { children: (ctx: CloudCtx) => ReactN
 function SignIn() {
   const sb = supabase!
   const [email, setEmail] = useState(() => { try { return localStorage.getItem('krapao:email') ?? '' } catch { return '' } })
-  const [sent, setSent] = useState(false)
+  // จำว่าส่งลิงก์ไปแล้ว เผื่อ iPhone ปิดแอปตอนสลับไปเปิดอีเมล
+  const [sent, setSentState] = useState(() => { try { return Date.now() - Number(localStorage.getItem('krapao:sentAt') ?? 0) < 3600_000 } catch { return false } })
+  const setSent = (v: boolean) => { setSentState(v); try { if (v) localStorage.setItem('krapao:sentAt', String(Date.now())); else localStorage.removeItem('krapao:sentAt') } catch { /* ignore */ } }
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -88,6 +90,7 @@ function SignIn() {
       : await sb.auth.verifyOtp({ email: email.trim(), token: digits, type: 'email' })
     setBusy(false)
     if (error) setErr(thaiError(error))
+    else try { localStorage.removeItem('krapao:sentAt') } catch { /* ignore */ }
   }
 
   return (
