@@ -70,3 +70,8 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.bill-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 10px 2px; border: 0; background: transparent; cursor: pointer; text-align: left; color: var(--ink); background-image: linear-gradient(to right, var(--hair) 55%, transparent 0); background-size: 9px 1.5px; background-repeat: repeat-x; background-position: 0 100%; }
+.bill-row:last-child { background-image: none; }
+.bill-row:active { transform: scale(.985); }
+.bill-row:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; border-radius: 14px; }

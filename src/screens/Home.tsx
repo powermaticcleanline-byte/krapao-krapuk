@@ -17,13 +17,13 @@ function daysLeft(dueDay: number) {
   const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()
   return Math.min(dueDay, last) - t.getDate()
 }
-const whenText = (day: number, days: number) => (days === 0 ? `ครบวันนี้` : days < 0 ? `เลยกำหนดมา ${-days} วัน` : `ครบวันที่ ${day} อีก ${days} วัน`)
+const whenText = (_day: number, days: number) => (days === 0 ? 'ครบวันนี้' : days < 0 ? `เลยกำหนดมา ${-days} วัน` : `อีก ${days} วัน`)
 
 const DEBT_TINT: Record<Debt['kind'], string> = { card: 'var(--c-sky)', revolving: 'var(--c-sky)', installment: 'var(--c-butter)', hirePurchase: 'var(--c-sand)' }
 const DEBT_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.card, installment: ICON.bag, hirePurchase: ICON.car }
 
 type State = 'wait' | 'due' | 'paid'
-interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; amount: number; days: number; state: State; tint: string; icon: string; note: string }
+interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
 
 export default function Home({ go }: { go: (r: Route) => void }) {
   const { s, plan } = useStore()
@@ -56,14 +56,14 @@ export default function Home({ go }: { go: (r: Route) => void }) {
       const note = paid ? `จ่ายแล้ว ${baht(paid)}`
         : wait ? (d.billMin != null ? `รอบิลเดือนนี้ บิลก่อนขั้นต่ำ ${baht(d.billMin)}` : 'รอบิล แตะเพื่อใส่ยอดจากบิล')
         : whenText(d.dueDay, days) + (d.termsLeft ? ` เหลือ ${d.termsLeft} งวด` : '')
-      out.push({ key: 'd' + d.id, kind: 'debt', id: d.id, name: label(d), amount: paid || (line(d)?.shouldPay ?? minPayment(d)), days, state: paid ? 'paid' : wait ? 'wait' : 'due', tint: DEBT_TINT[d.kind], icon: DEBT_ICON[d.kind], note })
+      out.push({ key: 'd' + d.id, kind: 'debt', id: d.id, name: label(d), amount: paid || (line(d)?.shouldPay ?? minPayment(d)), day: d.dueDay, days, state: paid ? 'paid' : wait ? 'wait' : 'due', tint: DEBT_TINT[d.kind], icon: DEBT_ICON[d.kind], note })
     }
     for (const b of dueBills) {
       const paid = paidSum('recurring', b.id)
       const days = daysLeft(b.dueDay)
       const how = b.mode === 'collect' ? `หาร ${b.friends.length + 1} คน ส่วนเรา ${baht(billOurs(b))}` : b.mode === 'payFriend' ? `โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : b.cycle === 'year' ? 'รายปี' : ''
       const note = paid ? `จ่ายแล้ว ${baht(paid)}` : [whenText(b.dueDay, days), how].filter(Boolean).join(' ')
-      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, amount: paid || billPay(b), days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
+      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, amount: paid || billPay(b), day: b.dueDay, days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
     }
     return out
   }, [s, plan, month]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -133,6 +133,8 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </button>
       </div>
 
+      {items.length > 0 && <MonthLine items={items} />}
+
       {items.length === 0 && collect.length === 0 ? (
         <div style={{ textAlign: 'center', marginTop: 32 }}>
           <p className="h2">ยังไม่มีอะไรต้องจ่าย</p>
@@ -144,12 +146,13 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </div>
       ) : (
         <>
-          {todo.length > 0 && <Group title="ต้องจ่าย">{todo.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
+          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง', todo.filter((i) => i.state === 'due' && i.days >= 0)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
+            .filter(([, list]) => list.length).map(([title, list]) => <Group key={title} title={title}>{list.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>)}
           {collect.length > 0 && (
             <Group title="รอเก็บเงินเพื่อน">
               {collect.map(({ b, owe, sum }) => (
                 <Row key={'c' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
-                  item={{ key: 'c' + b.id, kind: 'bill', id: b.id, name: `ค่า${b.name}`, amount: sum, days: 0, state: 'due', tint: 'var(--pig)', icon: ICON.users, note: `ยังไม่ได้จาก ${owe.map((f) => f.name).join(' ')}` }} />
+                  item={{ key: 'c' + b.id, kind: 'bill', id: b.id, name: `เก็บค่า ${b.name}`, amount: sum, day: 0, days: 0, state: 'due', tint: 'var(--pig)', icon: ICON.users, note: `ยังไม่ได้จาก ${owe.map((f) => f.name).join(' ')}` }} />
               ))}
             </Group>
           )}
@@ -159,14 +162,14 @@ export default function Home({ go }: { go: (r: Route) => void }) {
                 จ่ายแล้ว {paid.length} รายการ
                 <Icon d={ICON.chev} size={14} style={{ transform: `rotate(${showPaid ? 90 : 0}deg)`, transition: 'transform .2s' }} />
               </button>
-              {showPaid && <div className="group">{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
+              {showPaid && <div>{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
             </div>
           )}
           {laterBills.length > 0 && (
             <Group title="รายปี ยังไม่ถึงรอบ">
               {laterBills.map((b) => (
                 <Row key={'l' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
-                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, name: b.name, amount: billPay(b), days: 99, state: 'paid', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
+                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
               ))}
             </Group>
           )}
@@ -197,28 +200,74 @@ export default function Home({ go }: { go: (r: Route) => void }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section style={{ marginTop: 18 }}>
-      <h2 className="muted" style={{ fontSize: 13, fontWeight: 400, margin: '0 0 6px' }}>{title}</h2>
-      <div className="group">{children}</div>
+      <h2 className="h2" style={{ fontSize: 18, margin: '0 0 2px' }}>{title}</h2>
+      <div>{children}</div>
     </section>
+  )
+}
+
+function DateTag({ i }: { i: Item }) {
+  const late = i.state === 'due' && i.days < 0
+  const wait = i.state === 'wait'
+  const done = i.state === 'paid'
+  const bg = late ? 'var(--c-rose)' : wait ? 'transparent' : i.tint
+  return (
+    <span aria-hidden="true" style={{ position: 'relative', width: 50, height: 54, flex: 'none', borderRadius: '16px 16px 16px 6px', background: bg, boxShadow: wait ? 'inset 0 0 0 2px var(--coin)' : 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: late ? 'var(--tomato)' : 'var(--ink)', opacity: done ? 0.55 : 1, transform: `rotate(${late ? -3 : 0}deg)` }}>
+      {i.day > 0 ? <>
+        <span style={{ fontFamily: 'var(--display)', fontSize: 23, lineHeight: 1 }}>{i.day}</span>
+        <span style={{ fontSize: 10, marginTop: 2 }}>{late ? 'เลยกำหนด' : wait ? 'รอบิล' : i.days === 0 ? 'วันนี้' : 'วันที่'}</span>
+      </> : <Icon d={i.icon} size={20} width={2} />}
+      {done && <span style={{ position: 'absolute', right: -6, bottom: -6, width: 24, height: 24, borderRadius: 12, background: 'var(--accent)', color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 3px var(--bg)' }}><Icon d={ICON.check} size={13} width={3} /></span>}
+    </span>
   )
 }
 
 function Row({ item: i, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
   const late = i.state === 'due' && i.days < 0
   return (
-    <button onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 64, padding: '10px 16px', border: 0, borderBottom: '1px solid var(--hair)', background: 'transparent', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)' }}>
-      <span aria-hidden="true" style={{ width: 38, height: 38, flex: 'none', borderRadius: 19, background: i.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: i.state === 'paid' ? 0.6 : 1 }}>
-        <Icon d={i.state === 'paid' && i.days !== 99 ? ICON.check : i.icon} size={18} width={2} />
-      </span>
+    <button className="bill-row" onClick={onClick}>
+      <DateTag i={i} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
-        <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45 }}>{i.note}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
+          <Icon d={i.icon} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
+        </span>
+        <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45, marginTop: 1 }}>{i.note}</span>
       </span>
-      <span style={{ textAlign: 'right', flex: 'none' }}>
-        <span className="fig" style={{ display: 'block', fontSize: 18, color: i.state === 'paid' ? 'var(--muted)' : 'var(--ink)' }}>{hide ? '•••' : (i.state === 'wait' ? '~' : '') + baht(i.amount)}</span>
-        {i.state === 'wait' && <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 8px', borderRadius: 10, background: 'var(--c-butter)', fontSize: 11 }}>รอบิล</span>}
+      <span className="fig" style={{ flex: 'none', fontSize: 19, color: i.state === 'paid' ? 'var(--muted)' : 'var(--ink)', textDecoration: i.state === 'paid' ? 'line-through' : 'none', textDecorationThickness: 1.5 }}>
+        {hide ? '•••' : (i.state === 'wait' ? '~' : '') + baht(i.amount)}
       </span>
     </button>
+  )
+}
+
+/** เส้นเดือน: เหรียญปักตามวันครบกำหนด เห็นทันทีว่าช่วงไหนจ่ายหนัก */
+function MonthLine({ items }: { items: Item[] }) {
+  const t = today()
+  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()
+  const W = 340, x = (d: number) => 14 + (Math.min(d, last) - 1) * ((W - 28) / (last - 1))
+  const stack: Record<number, number> = {}
+  const fill = (i: Item) => (i.state === 'paid' ? 'var(--clover)' : i.state === 'wait' ? 'var(--bg)' : i.days < 0 ? 'var(--tomato)' : 'var(--coin)')
+  const ty = t.getDate()
+  return (
+    <svg viewBox={`0 0 ${W} 84`} width="100%" role="img" aria-label={`เดือนนี้มี ${items.length} รายการ วันนี้วันที่ ${ty}`} style={{ display: 'block', marginTop: 14, overflow: 'visible' }}>
+      <path d={`M8 58 C ${W * 0.3} 54, ${W * 0.6} 62, ${W - 8} 57`} fill="none" stroke="var(--ink)" strokeOpacity=".28" strokeWidth="2.5" strokeLinecap="round" filter="url(#crayon)" />
+      {[1, 15, last].map((d) => <text key={d} x={x(d)} y={80} textAnchor="middle" style={{ font: '11px var(--text)', fill: 'var(--muted)' }}>{d}</text>)}
+      <g transform={`translate(${x(ty)} 58)`}>
+        <path d="M0 4 L-6 14 L6 14 Z" style={{ fill: 'var(--pig)' }} />
+        <text y={-50} textAnchor="middle" style={{ font: '11px var(--text)', fill: 'var(--muted)' }}>วันนี้</text>
+        <line y1={-44} y2={-2} stroke="var(--pig)" strokeWidth="2" strokeDasharray="2 4" strokeLinecap="round" />
+      </g>
+      {items.filter((i) => i.day > 0).sort((a, b) => a.day - b.day).map((i) => {
+        const k = (stack[i.day] = (stack[i.day] ?? -1) + 1)
+        return (
+          <g key={i.key} transform={`translate(${x(i.day)} ${48 - k * 15})`}>
+            <circle r="7.5" style={{ fill: fill(i), stroke: i.state === 'wait' ? 'var(--coin)' : 'var(--bg)', strokeWidth: i.state === 'wait' ? 2 : 2.5, strokeDasharray: i.state === 'wait' ? '3 2.4' : undefined }} />
+            {i.state === 'paid' && <path d="M-3.2 0.2 L-0.8 2.6 L3.4 -2.2" fill="none" stroke="var(--white)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+          </g>
+        )
+      })}
+    </svg>
   )
 }
 
