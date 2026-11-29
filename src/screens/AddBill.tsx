@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { baht, useStore } from '../store/store'
 import { equalShare, type Bill, type BillMode, type Owner } from '../logic/money'
 import { MONTHS_LONG } from '../logic/dates'
-import { Header, Icon, ICON, Seg } from '../components/ui'
+import { EditField, Header, Seg } from '../components/ui'
 import type { Route } from '../components/nav'
 
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10))
@@ -17,15 +17,20 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
   const [day, setDay] = useState('')
   const [owner, setOwner] = useState<Owner>(s.actingAs)
   const [mode, setMode] = useState<BillMode>('solo')
-  const [friends, setFriends] = useState<string[]>([])
+  // share = null คือหารเท่ากันอัตโนมัติ, ตัวเลขคือราคาที่ตั้งเองของคนนั้น
+  const [friends, setFriends] = useState<{ name: string; share: number | null }[]>([])
   const [friend, setFriend] = useState('')
   const [payTo, setPayTo] = useState('')
   const [myShare, setMyShare] = useState('')
   const [err, setErr] = useState('')
 
   const amt = Math.max(0, Number(amount) || 0)
-  const share = equalShare(amt, friends.length)
-  const addFriend = () => { const n = friend.trim(); if (n) { setFriends([...friends, n]); setFriend('') } }
+  const custom = friends.filter((f) => f.share != null)
+  const fixedSum = custom.reduce((a, f) => a + (f.share ?? 0), 0)
+  const share = equalShare(Math.max(0, amt - fixedSum), friends.length - custom.length)
+  const shareOf = (f: { share: number | null }) => f.share ?? share
+  const ours = amt - friends.reduce((a, f) => a + shareOf(f), 0)
+  const addFriend = () => { const n = friend.trim(); if (n) { setFriends([...friends, { name: n, share: null }]); setFriend('') } }
 
   const save = () => {
     const d = Math.round(Number(day))
@@ -33,11 +38,12 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
     if (amt <= 0) return setErr('ใส่ราคาเต็มต่อรอบ')
     if (!(d >= 1 && d <= 31)) return setErr('ใส่วันที่ต้องจ่าย 1 ถึง 31')
     if (mode === 'collect' && friends.length === 0) return setErr('เพิ่มชื่อเพื่อนที่หารด้วยอย่างน้อย 1 คน')
+    if (mode === 'collect' && ours < 0) return setErr('ส่วนของเพื่อนรวมกันเกินราคาเต็ม ลองแก้ราคาของเพื่อนใหม่')
     if (mode === 'payFriend' && !payTo.trim()) return setErr('ใส่ชื่อเพื่อนที่เราโอนให้')
     if (mode === 'payFriend' && !(Number(myShare) > 0)) return setErr('ใส่ส่วนของเราที่ต้องโอน')
     actions.addBill({
       name: name.trim(), kind, amount: amt, cycle, dueDay: d, dueMonth: cycle === 'year' ? dueMonth : undefined, owner, mode,
-      friends: mode === 'collect' ? friends.map((n) => ({ id: uid(), name: n, share })) : [],
+      friends: mode === 'collect' ? friends.map((f) => ({ id: uid(), name: f.name, share: shareOf(f) })) : [],
       payTo: mode === 'payFriend' ? payTo.trim() : undefined, myShare: mode === 'payFriend' ? Number(myShare) : undefined, collected: {}
     })
     go('home')
@@ -84,20 +90,17 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
       {mode === 'collect' && (
         <div className="group" style={{ marginTop: 12, padding: '12px 16px' }}>
           <div style={{ fontSize: 14, fontWeight: 600 }}>เพื่อนที่หารด้วย</div>
+          <p className="small muted" style={{ margin: '2px 0 0' }}>กดดินสอเพื่อตั้งราคาของแต่ละคนเอง คนที่ไม่ได้ตั้งจะหารส่วนที่เหลือเท่ากัน</p>
           {friends.map((f, i) => (
-            <div key={f + i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, borderBottom: '1px solid var(--hair)' }}>
-              <span>{f}</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="fig">{baht(share)}</span>
-                <button className="icon-btn" onClick={() => setFriends(friends.filter((_, k) => k !== i))} aria-label={`เอา${f}ออก`} style={{ color: 'var(--muted)' }}><Icon d={ICON.close} size={14} width={2.6} /></button>
-              </span>
-            </div>
+            <EditField key={f.name + i} label={f.name} help={f.share == null ? 'หารเท่ากัน' : 'ตั้งราคาเอง'} value={shareOf(f)}
+              onSave={(n) => setFriends(friends.map((x, k) => (k === i ? { ...x, share: n } : x)))}
+              onDelete={() => setFriends(friends.filter((_, k) => k !== i))} />
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <input className="field" value={friend} onChange={(e) => setFriend(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFriend() }} placeholder="ชื่อเพื่อน" aria-label="ชื่อเพื่อนที่หารด้วย" style={{ flex: 1, minWidth: 0, background: 'var(--bg)' }} />
             <button className="btn" onClick={addFriend} disabled={!friend.trim()} style={{ width: 'auto', padding: '0 18px', background: 'var(--ink)', opacity: friend.trim() ? 1 : 0.5 }}>เพิ่ม</button>
           </div>
-          {friends.length > 0 && amt > 0 && <p className="small muted" style={{ margin: '10px 0 0' }}>หารเท่ากัน {friends.length + 1} คน เพื่อนคนละ {baht(share)} ส่วนของเรา {baht(amt - share * friends.length)} แก้ทีละคนได้ทีหลัง</p>}
+          {friends.length > 0 && amt > 0 && <p style={{ margin: '10px 0 0', fontSize: 14, color: ours < 0 ? 'var(--tomato)' : 'var(--ink)' }}>ส่วนของเรา <span className="fig">{baht(ours)}</span>{custom.length > 0 && <button onClick={() => setFriends(friends.map((f) => ({ ...f, share: null })))} style={{ marginLeft: 10, border: 0, background: 'transparent', color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3, fontSize: 13, cursor: 'pointer', minHeight: 32 }}>กลับไปหารเท่ากัน</button>}</p>}
         </div>
       )}
       {mode === 'payFriend' && (
