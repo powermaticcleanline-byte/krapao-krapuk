@@ -16,6 +16,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const [draft, setDraft] = useState('')
   const [tip, setTip] = useState(0)
   const [jump, setJump] = useState(0)
+  const [confirmDel, setConfirmDel] = useState<Debt | null>(null)
   const [done, setDone] = useState<{ name: string; amt: number; note: string } | null>(null)
 
   const me = s.actingAs
@@ -143,6 +144,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
                           </span>
                           <button className="icon-btn" onClick={commit} aria-label="บันทึกยอดใหม่" style={{ background: 'var(--accent)', color: 'var(--white)' }}><Icon d={ICON.check} size={18} width={2.6} /></button>
                           <button className="icon-btn" onClick={() => setEditing(false)} aria-label="ยกเลิก" style={{ background: 'rgba(255,255,255,.7)' }}><Icon d={ICON.close} size={14} width={2.6} /></button>
+                          {d.owner !== other && <button className="icon-btn" onClick={() => setConfirmDel(d)} aria-label={`ลบ${d.name}`} title="ลบหนี้ก้อนนี้" style={{ background: 'rgba(255,255,255,.7)', color: 'var(--tomato)' }}><Icon d={ICON.trash} size={18} /></button>}
                         </>
                       )}
                     </div>
@@ -153,6 +155,16 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             )
           })}
         </div>
+      )}
+
+      {confirmDel && (
+        <Sheet title={`ลบ${confirmDel.name}?`} onClose={() => setConfirmDel(null)}>
+          <p style={{ margin: '0 0 16px' }}>หนี้ก้อนนี้จะหายจากทั้งสองเครื่อง ประวัติแก้ยอดของก้อนนี้จะหายด้วย รายการจ่ายหนี้ที่จดไว้ในรายรับจ่ายยังอยู่ ลบแล้วกู้คืนไม่ได้</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setConfirmDel(null)} style={{ flex: 1, height: 44, borderRadius: 22, border: 0, background: 'var(--hair)', color: 'var(--ink)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>เก็บไว้</button>
+            <button onClick={() => { actions.deleteDebt(confirmDel.id); setConfirmDel(null); setEditing(false); setSel(0) }} style={{ flex: 1, height: 44, borderRadius: 22, border: 0, background: 'var(--tomato)', color: 'var(--white)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>ลบหนี้</button>
+          </div>
+        </Sheet>
       )}
 
       {done && (

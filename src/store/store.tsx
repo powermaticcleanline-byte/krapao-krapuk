@@ -265,6 +265,11 @@ function useAppStore(cloud?: CloudCtx) {
         return { ...st, snapshots: [...st.snapshots, { debtId: id, date: todayISO(), before: d.balance, after: balance }], debts: st.debts.map((x) => x.id === id ? close(reopen({ ...x, balance })) : x) }
       }),
       addDebt: (d: Omit<Debt, 'id'>) => { update((st) => ({ ...st, debts: [...st.debts, { ...d, id: uid() }] })); say(`เพิ่ม${d.name}แล้ว`) },
+      deleteDebt: (id: string) => {
+        const d = s.debts.find((x) => x.id === id)
+        update((st) => ({ ...st, debts: st.debts.filter((x) => x.id !== id), snapshots: st.snapshots.filter((x) => x.debtId !== id) }))
+        if (d) say(`ลบ${d.name}แล้ว`)
+      },
       updateDebt: (id: string, patch: Partial<Debt>) => update((st) => ({ ...st, debts: st.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
       deposit: (goalId: string, amount: number) => update((st) => {
         const g = st.goals.find((x) => x.id === goalId)
