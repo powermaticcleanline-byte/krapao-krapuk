@@ -12,6 +12,8 @@ const db = () => {
   if (!supabase) throw new Error('ยังไม่ได้ตั้งค่า Supabase')
   return supabase
 }
+// created_at เป็นเวลา UTC แปลงเป็นวันที่ตามเครื่อง
+const localDay = (v: string | null | undefined) => { if (!v) return undefined; const d = new Date(v); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const num = (v: unknown) => (v == null ? 0 : Number(v))
 const opt = (v: unknown) => (v == null ? undefined : Number(v))
 
@@ -31,7 +33,7 @@ const debtFrom = (c: CloudCtx, r: any): Debt => ({
   id: r.id, name: r.name ?? 'หนี้', kind: r.kind, owner: toWho(c, r.owner_id), original: num(r.original), balance: num(r.balance),
   ratePct: num(r.rate_pct), minPct: opt(r.min_pct), installment: opt(r.installment), termsLeft: opt(r.terms_left),
   limit: opt(r.credit_limit), dueDay: r.due_day, visibility: r.visibility, closedAt: r.closed_at ?? undefined,
-  billMin: opt(r.min_due), billMonth: r.bill_month ?? undefined
+  billMin: opt(r.min_due), billMonth: r.bill_month ?? undefined, since: localDay(r.created_at)
 })
 
 // ตารางบิลประจำมาทีหลัง ถ้ายังไม่ได้รัน fix-02-bills.sql แอปยังใช้ได้ แค่ยังไม่มีบิลประจำ
@@ -42,7 +44,7 @@ const billRow = (c: CloudCtx, b: Bill) => ({
 })
 const billFrom = (c: CloudCtx, r: any): Bill => ({
   id: r.id, name: r.name, kind: r.kind, amount: num(r.amount), cycle: r.cycle, dueDay: r.due_day, dueMonth: r.due_month ?? undefined,
-  owner: toWho(c, r.owner_id), mode: r.mode, friends: r.friends ?? [], payTo: r.pay_to ?? undefined, myShare: opt(r.my_share), collected: r.collected ?? {}
+  owner: toWho(c, r.owner_id), mode: r.mode, friends: r.friends ?? [], payTo: r.pay_to ?? undefined, myShare: opt(r.my_share), collected: r.collected ?? {}, since: localDay(r.created_at)
 })
 
 const goalRow = (c: CloudCtx, g: Goal) => ({

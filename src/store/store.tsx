@@ -270,13 +270,13 @@ function useAppStore(cloud?: CloudCtx) {
         if (!d) return st
         return { ...st, snapshots: [...st.snapshots, { debtId: id, date: todayISO(), before: d.balance, after: balance }], debts: st.debts.map((x) => x.id === id ? close(reopen({ ...x, balance })) : x) }
       }),
-      addDebt: (d: Omit<Debt, 'id'>) => { update((st) => ({ ...st, debts: [...st.debts, { ...d, id: uid() }] })); say(`เพิ่ม${d.name}แล้ว`) },
+      addDebt: (d: Omit<Debt, 'id'>) => { update((st) => ({ ...st, debts: [...st.debts, { ...d, id: uid(), since: todayISO() }] })); say(`เพิ่ม${d.name}แล้ว`) },
       deleteDebt: (id: string) => {
         const d = s.debts.find((x) => x.id === id)
         update((st) => ({ ...st, debts: st.debts.filter((x) => x.id !== id), snapshots: st.snapshots.filter((x) => x.debtId !== id) }))
         if (d) say(`ลบ${d.name}แล้ว`)
       },
-      addBill: (b: Omit<Bill, 'id'>) => { update((st) => ({ ...st, bills: [...st.bills, { ...b, id: uid() }] })); say(`เพิ่ม${b.name}แล้ว`) },
+      addBill: (b: Omit<Bill, 'id'>) => { update((st) => ({ ...st, bills: [...st.bills, { ...b, id: uid(), since: todayISO() }] })); say(`เพิ่ม${b.name}แล้ว`) },
       updateBill: (id: string, patch: Partial<Bill>) => update((st) => ({ ...st, bills: st.bills.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
       deleteBill: (id: string) => {
         const b = s.bills.find((x) => x.id === id)

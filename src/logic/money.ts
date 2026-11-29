@@ -24,6 +24,7 @@ export interface Debt {
   closedAt?: string
   billMin?: number // บัตร / วงเงิน: ยอดขั้นต่ำตามบิลล่าสุด
   billMonth?: string // บิลล่าสุดเป็นของเดือนไหน YYYY-MM
+  since?: string // วันที่เพิ่มเข้าแอป YYYY-MM-DD รอบก่อนหน้านั้นไม่นับว่าค้าง
 }
 
 /** บิลประจำ: ค่าสมาชิก (สตรีมมิ่ง) หรือบิลคงที่ (เน็ต โทรศัพท์) */
@@ -54,6 +55,7 @@ export interface Bill {
   payTo?: string
   myShare?: number
   collected: Record<string, string[]> // รอบ YYYY-MM -> id เพื่อนที่คืนเงินแล้ว
+  since?: string // วันที่เพิ่มเข้าแอป YYYY-MM-DD
 }
 
 /** ยอดที่ต้องจ่ายออกไปในรอบนี้ */
