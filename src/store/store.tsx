@@ -115,6 +115,18 @@ function load(): AppState {
   return sample()
 }
 
+// หนี้ส่วนตัวของฉันใช้การตั้งค่า "แฟนเห็นอะไร" เสมอ หนี้ร่วมเห็นทั้งคู่
+function withVisibility(st: AppState): AppState {
+  let changed = false
+  const debts = st.debts.map((d) => {
+    const v = d.owner === 'me' ? st.privacy.debts : d.owner === 'both' ? 'all' : d.visibility
+    if (v === d.visibility) return d
+    changed = true
+    return { ...d, visibility: v }
+  })
+  return changed ? { ...st, debts } : st
+}
+
 export interface Toast { id: number; text: string; undo?: () => void }
 
 function useAppStore(cloud?: CloudCtx) {
@@ -138,7 +150,7 @@ function useAppStore(cloud?: CloudCtx) {
     try {
       const { state, ctx: next } = await loadHousehold(ctx.current, empty())
       ctx.current = next
-      setS((prev) => { const st = { ...state, reminders: prev.reminders, freezes: prev.freezes, inviteCode: state.inviteCode || prev.inviteCode }; synced.current = st; return st })
+      setS((prev) => { const st = { ...state, reminders: prev.reminders, freezes: prev.freezes, inviteCode: state.inviteCode || prev.inviteCode }; synced.current = st; return withVisibility(st) })
       setReady(true)
     } catch (e) {
       console.error(e)
@@ -188,7 +200,7 @@ function useAppStore(cloud?: CloudCtx) {
 
   const plan: MonthPlan = useMemo(() => computePlan(s), [s])
 
-  const update = useCallback((fn: (draft: AppState) => AppState) => setS((prev) => fn(prev)), [])
+  const update = useCallback((fn: (draft: AppState) => AppState) => setS((prev) => withVisibility(fn(prev))), [])
 
   const markDay = (st: AppState, who: Who): AppState => {
     const k = todayISO()

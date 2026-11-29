@@ -20,8 +20,12 @@ export default function Home({ go }: { go: (r: Route) => void }) {
 
   const me = s.actingAs
   const month = new Date().toISOString().slice(0, 7)
-  const cards = useMemo(() => s.debts.filter(isOpen).filter((d) => !(d.owner !== me && d.owner !== 'both' && d.owner === 'me' && s.privacy.debts === 'hidden')), [s.debts, me, s.privacy.debts])
-  const hiddenDetail = (d: Debt) => d.owner !== me && d.owner !== 'both' && d.owner === 'me' && s.privacy.debts === 'total'
+  // หนี้ส่วนตัวของอีกคน: ไม่ให้เห็นก็ไม่โชว์ แค่ยอดรวมก็ซ่อนชื่อและรายละเอียด
+  const other = me === 'me' ? 'partner' : 'me'
+  const cards = useMemo(() => s.debts.filter(isOpen).filter((d) => !(d.owner === other && d.visibility === 'hidden')), [s.debts, other])
+  const hiddenDetail = (d: Debt) => d.owner === other && d.visibility === 'total'
+  const ownerName = (d: Debt) => (d.owner === 'partner' ? s.partner.name : s.me.name)
+  const label = (d: Debt) => (hiddenDetail(d) ? `หนี้ส่วนตัวของ${ownerName(d)}` : d.name)
   const paidThisMonth = (d: Debt) => s.txs.some((t) => t.source === 'debt' && t.refId === d.id && t.date.startsWith(month))
   const line = (d: Debt) => plan.lines.find((l) => l.id === d.id)
   const active = cards[Math.min(sel, Math.max(0, cards.length - 1))]
@@ -31,8 +35,8 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const dueSoon = cards.filter((d) => !paidThisMonth(d) && daysUntilDue(d.dueDay) <= 3).sort((a, b) => daysUntilDue(a.dueDay) - daysUntilDue(b.dueDay))[0]
   const target = prepayOrder(s.debts, s.rules.method)[0]
   const tips: [keyof typeof SEAMUS, string][] = [
-    dueSoon ? ['alert', `อีก ${daysUntilDue(dueSoon.dueDay)} วันครบกำหนด${dueSoon.name} ควรจ่าย ${baht(line(dueSoon)?.shouldPay ?? 0)}`] : ['cozy', `เดือนนี้ควรจ่ายหนี้รวม ${baht(plan.mins + plan.extra)} ไซมัสจำไว้ให้แล้ว`],
-    target ? ['cozy', `โปะ${target.name}ก่อนนะ ${s.rules.method === 'avalanche' ? 'ดอกแพงสุด' : 'ก้อนเล็กสุด'}`] : ['happy', 'ไม่มีหนี้ให้โปะแล้ว เก่งที่สุด'],
+    dueSoon ? ['alert', `อีก ${daysUntilDue(dueSoon.dueDay)} วันครบกำหนด${label(dueSoon)} ควรจ่าย ${baht(line(dueSoon)?.shouldPay ?? 0)}`] : ['cozy', `เดือนนี้ควรจ่ายหนี้รวม ${baht(plan.mins + plan.extra)} ไซมัสจำไว้ให้แล้ว`],
+    target ? ['cozy', `โปะ${label(target)}ก่อนนะ ${s.rules.method === 'avalanche' ? 'ดอกแพงสุด' : 'ก้อนเล็กสุด'}`] : ['happy', 'ไม่มีหนี้ให้โปะแล้ว เก่งที่สุด'],
     ['happy', frac > 0.25 ? `ปลดไปแล้ว ${Math.round(frac * 100)}% เกินหนึ่งในสี่แล้ว` : `ปลดไปแล้ว ${Math.round(frac * 100)}% ค่อยๆ ไปด้วยกัน`]
   ]
   const [mood, say] = jump && done ? (['happy', `จ่าย${done.name}แล้ว เก่งมาก`] as const) : tips[tip % tips.length]
@@ -109,7 +113,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
                   style={{ display: 'flex', width: '100%', height: PEEK, padding: '0 20px', alignItems: 'center', justifyContent: 'space-between', border: 0, background: 'transparent', cursor: 'pointer' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 14, background: 'rgba(255,255,255,.7)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon d={d.owner === 'both' && d.kind === 'installment' ? ICON.home : KIND_ICON[d.kind]} size={16} width={1.9} /></span>
-                    <span style={{ fontSize: 15, fontWeight: 600 }}>{hidden ? `หนี้ส่วนตัวของ${s.me.name}` : d.name}</span>
+                    <span style={{ fontSize: 15, fontWeight: 600 }}>{label(d)}</span>
                   </span>
                   <span className="fig" style={{ fontSize: 21 }}>{s.reminders.hideHome ? '• • •' : baht(d.balance)}</span>
                 </button>
@@ -144,7 +148,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
                     </div>
                   </div>
                 )}
-                {on && hidden && <p className="muted" style={{ padding: '0 20px', fontSize: 13, margin: 0 }}>{s.me.name}ตั้งให้เห็นแค่ยอดรวมของหนี้ก้อนนี้</p>}
+                {on && hidden && <p className="muted" style={{ padding: '0 20px', fontSize: 13, margin: 0 }}>{ownerName(d)}ตั้งให้เห็นแค่ยอดรวมของหนี้ก้อนนี้</p>}
               </div>
             )
           })}
