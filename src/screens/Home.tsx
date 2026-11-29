@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { baht, useStore } from '../store/store'
-import { billDueIn, billOurs, billPay, equalShare, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
-import { MONTHS_LONG } from '../logic/dates'
+import { billDueIn, billOurs, billPay, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
+import { MONTHS_LONG, MONTHS_SHORT } from '../logic/dates'
 import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
 
@@ -76,8 +76,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const todo = items.filter((i) => i.state !== 'paid').sort((a, b) => a.days - b.days)
   const paid = items.filter((i) => i.state === 'paid')
   const collect = dueBills.filter((b) => b.mode === 'collect').map((b) => {
-    const got = b.collected[month] ?? []
-    const owe = b.friends.filter((f) => !got.includes(f.id))
+    const owe = b.friends.filter((f) => !friendPaid(b, f, month))
     return { b, owe, sum: owe.reduce((a, f) => a + f.share, 0) }
   }).filter((x) => x.owe.length > 0)
 
@@ -442,14 +441,22 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
             <span className="small muted">ส่วนของเรา {baht(billOurs(b))}</span>
           </div>
           <p className="small muted" style={{ margin: '2px 0 4px' }}>เปิดสวิตช์เมื่อเพื่อนคืนเงินเดือนนี้แล้ว ไซมัสจะจดเป็นรายรับให้</p>
-          {b.friends.map((f) => (
-            <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Switch on={got.includes(f.id)} onChange={(on) => actions.collectBill(b.id, f.id, on)} label={`${f.name}คืนเงินเดือนนี้แล้ว`} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <EditField label={f.name} help={got.includes(f.id) ? 'คืนแล้ว' : 'ยังไม่คืน'} value={f.share} onSave={(n) => setFriends(b.friends.map((x) => (x.id === f.id ? { ...x, share: n } : x)))} onDelete={() => setFriends(b.friends.filter((x) => x.id !== f.id))} />
+          {b.friends.map((f) => {
+            const pre = !!f.paidUntil && f.paidUntil >= month
+            const [py, pm] = (f.paidUntil ?? '').split('-').map(Number)
+            return (
+              <div key={f.id} style={{ borderBottom: '1px solid var(--hair)', paddingBottom: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  {pre ? <span aria-label="จ่ายล่วงหน้าแล้ว" style={{ width: 52, height: 32, flex: 'none', borderRadius: 16, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.check} size={16} width={2.6} /></span>
+                    : <Switch on={got.includes(f.id)} onChange={(on) => actions.collectBill(b.id, f.id, on)} label={`${f.name}คืนเงินเดือนนี้แล้ว`} />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <EditField label={f.name} divider={false} help={pre ? `จ่ายล่วงหน้าถึง ${MONTHS_SHORT[pm - 1]} ${py + 543}` : got.includes(f.id) ? 'คืนแล้ว' : 'ยังไม่คืน'} value={f.share} onSave={(n) => setFriends(b.friends.map((x) => (x.id === f.id ? { ...x, share: n } : x)))} onDelete={() => setFriends(b.friends.filter((x) => x.id !== f.id))} />
+                  </div>
+                </div>
+                <Prepay b={b} f={f} pre={pre} />
               </div>
-            </div>
-          ))}
+            )
+          })}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <input className="field" value={friend} onChange={(e) => setFriend(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFriend() }} placeholder="ชื่อเพื่อนที่หารเพิ่ม" aria-label="ชื่อเพื่อนที่หารเพิ่ม" style={{ flex: 1, minWidth: 0, background: 'var(--bg)' }} />
             <button onClick={addFriend} disabled={!friend.trim()} style={{ ...btn('var(--ink)', 'var(--white)'), flex: 'none', opacity: friend.trim() ? 1 : 0.5 }}>เพิ่ม</button>
@@ -466,6 +473,33 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
       )}
       <ConfirmDelete what="บิลนี้" note="บิลนี้จะหายจากทั้งสองเครื่อง รายการที่จดไว้ในรายรับจ่ายยังอยู่" onDelete={() => { actions.deleteBill(b.id); onClose() }} />
     </Sheet>
+  )
+}
+
+function Prepay({ b, f, pre }: { b: Bill; f: Bill['friends'][number]; pre: boolean }) {
+  const { actions } = useStore()
+  const unit = b.cycle === 'year' ? 'ปี' : 'เดือน'
+  const [on, setOn] = useState(false)
+  const [n, setN] = useState(b.cycle === 'year' ? '1' : '12')
+  const [amt, setAmt] = useState('')
+  const months = Math.max(0, Math.round(Number(n) || 0))
+  const total = amt === '' ? months * f.share : Number(amt)
+  const link: CSSProperties = { border: 0, background: 'transparent', color: 'var(--accent)', fontSize: 13, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', minHeight: 36, padding: '0 8px 0 0' }
+  if (!on) return (
+    <div style={{ paddingLeft: 62 }}>
+      <button onClick={() => setOn(true)} style={link}>{pre ? 'จ่ายล่วงหน้าเพิ่ม' : 'จ่ายล่วงหน้าหลายรอบ'}</button>
+      {pre && <button onClick={() => actions.clearPrepay(b.id, f.id)} style={{ ...link, color: 'var(--muted)' }}>ยกเลิกจ่ายล่วงหน้า</button>}
+    </div>
+  )
+  return (
+    <div style={{ margin: '4px 0 8px', padding: '4px 12px 12px', borderRadius: 16, background: 'var(--bg)' }}>
+      <NumInput label={`${f.name}จ่ายล่วงหน้ากี่${unit}`} value={n} onChange={setN} suffix={unit} />
+      <NumInput label="ได้เงินมา" value={amt === '' ? String(months * f.share) : amt} onChange={setAmt} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <button onClick={() => setOn(false)} style={btn('var(--hair)', 'var(--ink)')}>ยกเลิก</button>
+        <button disabled={months < 1} onClick={() => { actions.prepayFriend(b.id, f.id, months, total); setOn(false) }} style={{ ...btn('var(--accent)', 'var(--white)'), opacity: months < 1 ? 0.5 : 1 }}>บันทึก</button>
+      </div>
+    </div>
   )
 }
 

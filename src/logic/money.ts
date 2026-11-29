@@ -28,7 +28,18 @@ export interface Debt {
 
 /** บิลประจำ: ค่าสมาชิก (สตรีมมิ่ง) หรือบิลคงที่ (เน็ต โทรศัพท์) */
 export type BillMode = 'solo' | 'collect' | 'payFriend'
-export interface Friend { id: string; name: string; share: number }
+export interface Friend { id: string; name: string; share: number; paidUntil?: string } // paidUntil: จ่ายล่วงหน้าถึงเดือน YYYY-MM
+
+/** เลื่อนเดือน YYYY-MM ไป n เดือน */
+export function addMonths(ym: string, n: number): string {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+/** เพื่อนคนนี้จ่ายรอบเดือนนี้แล้วหรือยัง (คืนเงินแล้ว หรือจ่ายล่วงหน้าครอบคลุม) */
+export function friendPaid(b: Bill, f: Friend, ym: string): boolean {
+  return (b.collected[ym] ?? []).includes(f.id) || (!!f.paidUntil && f.paidUntil >= ym)
+}
 export interface Bill {
   id: string
   name: string

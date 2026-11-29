@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { computePlan, prepayOrder, splitBonus, billPay, type Bill, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
+import { computePlan, prepayOrder, splitBonus, billPay, addMonths, type Bill, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
 import { todayISO } from '../logic/dates'
 import { supabase } from './supabase'
 import { loadHousehold, newInvite, pushChanges, subscribe, type CloudCtx } from './cloud'
@@ -303,6 +303,19 @@ function useAppStore(cloud?: CloudCtx) {
         const tx = next.txs.find((t) => t.source === 'recurring' && t.refId === id && t.kind === 'income' && t.note === note && t.date.startsWith(m))
         return tx ? { ...next, txs: next.txs.filter((t) => t.id !== tx.id) } : next
       }),
+      // เพื่อนจ่ายล่วงหน้าหลายเดือน: ต่อจากเดือนที่จ่ายถึงล่าสุด แล้วจดเป็นรายรับก้อนเดียว
+      prepayFriend: (id: string, friendId: string, months: number, amount: number) => update((st) => {
+        const b = st.bills.find((x) => x.id === id)
+        const f = b?.friends.find((x) => x.id === friendId)
+        if (!b || !f || months < 1) return st
+        const now = todayISO().slice(0, 7)
+        const step = b.cycle === 'year' ? 12 : 1
+        const from = f.paidUntil && f.paidUntil >= now ? addMonths(f.paidUntil, step) : now
+        const paidUntil = addMonths(from, months * step - 1)
+        const next = { ...st, bills: st.bills.map((x) => (x.id === id ? { ...x, friends: x.friends.map((y) => (y.id === friendId ? { ...y, paidUntil } : y)) } : x)) }
+        return amount > 0 ? withTx(next, { kind: 'income', cat: 'อื่นๆ', amount, who: st.actingAs, note: `${b.name} ${f.name}จ่ายล่วงหน้า ${months} ${b.cycle === 'year' ? 'ปี' : 'เดือน'}`, source: 'recurring', refId: id, date: todayISO() }) : next
+      }),
+      clearPrepay: (id: string, friendId: string) => update((st) => ({ ...st, bills: st.bills.map((x) => (x.id === id ? { ...x, friends: x.friends.map((y) => (y.id === friendId ? { ...y, paidUntil: undefined } : y)) } : x)) })),
       updateDebt: (id: string, patch: Partial<Debt>) => update((st) => ({ ...st, debts: st.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
       deposit: (goalId: string, amount: number) => update((st) => {
         const g = st.goals.find((x) => x.id === goalId)
