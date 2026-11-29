@@ -22,8 +22,12 @@ const whenText = (_day: number, days: number) => (days === 0 ? 'ครบวั�
 const DEBT_TINT: Record<Debt['kind'], string> = { card: 'var(--c-sky)', revolving: 'var(--c-sky)', installment: 'var(--c-butter)', hirePurchase: 'var(--c-sand)' }
 const DEBT_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.card, installment: ICON.bag, hirePurchase: ICON.car }
 
+// ป้ายบริการ: วาดเองแล้ววางไว้ที่ public/brands/<ชื่อ>.png ชื่อบิลที่มีคำเหล่านี้จะใช้รูปนั้น
+const BRANDS: [RegExp, string][] = [[/netflix/i, 'netflix'], [/youtube/i, 'youtube'], [/spotify/i, 'spotify'], [/disney/i, 'disney'], [/prime|amazon/i, 'prime'], [/max\b|hbo/i, 'max'], [/viu/i, 'viu'], [/wetv/i, 'wetv'], [/iqiyi/i, 'iqiyi'], [/apple|icloud/i, 'apple'], [/google|gemini/i, 'google'], [/chatgpt|openai/i, 'chatgpt'], [/claude/i, 'claude'], [/line/i, 'line'], [/true/i, 'true'], [/ais/i, 'ais'], [/3bb/i, '3bb'], [/dtac/i, 'dtac']]
+const brandOf = (name: string) => BRANDS.find(([re]) => re.test(name))?.[1]
+
 type State = 'wait' | 'due' | 'paid'
-interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
+interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; brand?: string; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
 
 export default function Home({ go }: { go: (r: Route) => void }) {
   const { s, plan } = useStore()
@@ -63,7 +67,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
       const days = daysLeft(b.dueDay)
       const how = b.mode === 'collect' ? `หาร ${b.friends.length + 1} คน ส่วนเรา ${baht(billOurs(b))}` : b.mode === 'payFriend' ? `โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : b.cycle === 'year' ? 'รายปี' : ''
       const note = paid ? `จ่ายแล้ว ${baht(paid)}` : [whenText(b.dueDay, days), how].filter(Boolean).join(' ')
-      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, amount: paid || billPay(b), day: b.dueDay, days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
+      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, brand: brandOf(b.name), amount: paid || billPay(b), day: b.dueDay, days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
     }
     return out
   }, [s, plan, month]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -222,6 +226,12 @@ function DateTag({ i }: { i: Item }) {
   )
 }
 
+function Brand({ slug, fallback }: { slug?: string; fallback: string }) {
+  const [bad, setBad] = useState(false)
+  if (!slug || bad) return <Icon d={fallback} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />
+  return <img src={`${import.meta.env.BASE_URL}brands/${slug}.png`} alt="" width={22} height={22} onError={() => setBad(true)} style={{ flex: 'none', width: 22, height: 22, objectFit: 'contain' }} />
+}
+
 function Row({ item: i, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
   const late = i.state === 'due' && i.days < 0
   return (
@@ -229,7 +239,7 @@ function Row({ item: i, onClick, hide }: { item: Item; onClick: () => void; hide
       <DateTag i={i} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
-          <Icon d={i.icon} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />
+          <Brand slug={i.brand} fallback={i.icon} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
         </span>
         <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45, marginTop: 1 }}>{i.note}</span>
