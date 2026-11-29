@@ -3,10 +3,10 @@ import { Icon, ICON, Sheet } from './ui'
 import { EXPENSE_CATS, useStore } from '../store/store'
 import type { TxKind } from '../store/store'
 
-export type Route = 'home' | 'ledger' | 'save' | 'me' | 'journey' | 'bonus' | 'add-debt' | 'couple'
+export type Route = 'home' | 'ledger' | 'save' | 'me' | 'journey' | 'bonus' | 'add-debt' | 'add-bill' | 'couple'
 export const TAB_ROUTES: Route[] = ['home', 'ledger', 'save', 'me']
 
-const TABS: [Route, string, string][] = [['home', 'หนี้', ICON.wallet], ['ledger', 'รายรับจ่าย', ICON.ledger], ['save', 'เงินเก็บ', ICON.jar], ['me', 'บ้านเรา', ICON.home]]
+const TABS: [Route, string, string][] = [['home', 'เดือนนี้', ICON.wallet], ['ledger', 'รายรับจ่าย', ICON.ledger], ['save', 'เงินเก็บ', ICON.jar], ['me', 'บ้านเรา', ICON.home]]
 
 export function TabBar({ route, go, quick }: { route: Route; go: (r: Route) => void; quick: (k: TxKind) => void }) {
   const [open, setOpen] = useState(false)
@@ -14,7 +14,7 @@ export function TabBar({ route, go, quick }: { route: Route; go: (r: Route) => v
     ['รายจ่าย', 'var(--c-rose)', ICON.ledger, () => quick('expense')],
     ['รายรับ', 'var(--c-mint)', ICON.income, () => quick('income')],
     ['เงินพิเศษ', 'var(--c-butter)', ICON.star, () => go('bonus')],
-    ['จ่ายหนี้', 'var(--c-sky)', ICON.card, () => go('home')],
+    ['บิลประจำ', 'var(--c-sky)', ICON.play, () => go('add-bill')],
     ['หยอดกระปุก', 'var(--c-lilac)', ICON.jar, () => go('save')],
     ['หนี้ใหม่', 'var(--accent-soft)', ICON.plus, () => go('add-debt')]
   ]

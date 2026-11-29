@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computePlan, minPayment, monthlyInterest, simulatePayoff, solveAnnualRate, splitBonus, paidFraction, type Debt, type Goal, type Category, type Rules } from './money'
+import { computePlan, minPayment, monthlyInterest, simulatePayoff, solveAnnualRate, splitBonus, paidFraction, type Debt, type Goal, type Category, type Rules , billPay, billOurs, billMonthly, billDueIn, equalShare} from './money'
 import { lastBusinessDay, coupleStreak, iso } from './dates'
 
 const debts: Debt[] = [
@@ -90,5 +90,30 @@ describe('helpers', () => {
   it('couple streak counts only days both logged', () => {
     const days = { '2026-11-28': { me: true }, '2026-11-27': { me: true, partner: true }, '2026-11-26': { me: true, partner: true }, '2026-11-25': { me: true } }
     expect(coupleStreak(days, new Date(2026, 10, 28))).toBe(2)
+  })
+})
+
+describe('บิลประจำและหนี้ตามบิล', () => {
+  const nf = { id: 'nf', name: 'Netflix', kind: 'sub' as const, amount: 419, cycle: 'month' as const, dueDay: 8, owner: 'me' as const, mode: 'collect' as const, friends: [{ id: 'a', name: 'เก่ง', share: 104 }, { id: 'b', name: 'มิว', share: 104 }, { id: 'c', name: 'บีม', share: 104 }], collected: {} }
+  it('เราจ่ายเต็ม ส่วนของเราคือที่เหลือจากเพื่อน', () => {
+    expect(billPay(nf)).toBe(419)
+    expect(billOurs(nf)).toBe(107)
+    expect(equalShare(419, 3)).toBe(104)
+  })
+  it('รายปีเฉลี่ยต่อเดือน และขึ้นเฉพาะเดือนที่จ่าย', () => {
+    const y = { ...nf, mode: 'solo' as const, friends: [], cycle: 'year' as const, amount: 1200, dueMonth: 3 }
+    expect(billMonthly(y)).toBe(100)
+    expect(billDueIn(y, 3)).toBe(true)
+    expect(billDueIn(y, 4)).toBe(false)
+  })
+  it('ขั้นต่ำใช้ยอดตามบิลเมื่อมี', () => {
+    const d = { id: 'l', name: 'LINE BK', kind: 'revolving' as const, owner: 'me' as const, original: 10000, balance: 10000, ratePct: 0, dueDay: 5, visibility: 'all' as const, billMin: 200 }
+    expect(minPayment(d)).toBe(200)
+  })
+  it('บิลประจำนับรวมในงบบ้านของแผน', () => {
+    const base = computePlan({ incomes: { me: 30000, partner: 0 }, debts: [], goals: [], categories: [], rules: { prepayPct: 50, method: 'snowball', split: 'half', customTransfer: { me: 0, partner: 0 }, emergencyBoost: false } })
+    const withBill = computePlan({ incomes: { me: 30000, partner: 0 }, debts: [], goals: [], categories: [], rules: { prepayPct: 50, method: 'snowball', split: 'half', customTransfer: { me: 0, partner: 0 }, emergencyBoost: false }, bills: [nf] })
+    expect(withBill.fixed).toBe(107)
+    expect(withBill.budget - base.budget).toBe(107)
   })
 })

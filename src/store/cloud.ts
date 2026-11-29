@@ -3,7 +3,7 @@
 // แล้วชั้นนี้เทียบสถานะก่อน-หลัง ส่งเฉพาะแถวที่เปลี่ยนขึ้นฐานข้อมูล และโหลดใหม่เมื่ออีกเครื่องแก้
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-import type { Category, Debt, Goal, Owner, Who } from '../logic/money'
+import type { Bill, Category, Debt, Goal, Owner, Who } from '../logic/money'
 import type { AppState, Snapshot, Tx } from './store'
 
 export interface CloudCtx { householdId: string; myId: string; partnerId: string | null }
@@ -24,12 +24,25 @@ const debtRow = (c: CloudCtx, d: Debt) => ({
   id: d.id, household_id: c.householdId, owner_id: toUid(c, d.owner), kind: d.kind, visibility: d.visibility,
   balance: d.balance, original: d.original, due_day: d.dueDay, name: d.name, rate_pct: d.ratePct,
   min_pct: d.minPct ?? null, installment: d.installment ?? null, terms_left: d.termsLeft ?? null,
-  credit_limit: d.limit ?? null, closed_at: d.closedAt ?? null
+  credit_limit: d.limit ?? null, closed_at: d.closedAt ?? null, min_due: d.billMin ?? null,
+  ...(billsReady ? { bill_month: d.billMonth ?? null } : {})
 })
 const debtFrom = (c: CloudCtx, r: any): Debt => ({
   id: r.id, name: r.name ?? 'หนี้', kind: r.kind, owner: toWho(c, r.owner_id), original: num(r.original), balance: num(r.balance),
   ratePct: num(r.rate_pct), minPct: opt(r.min_pct), installment: opt(r.installment), termsLeft: opt(r.terms_left),
-  limit: opt(r.credit_limit), dueDay: r.due_day, visibility: r.visibility, closedAt: r.closed_at ?? undefined
+  limit: opt(r.credit_limit), dueDay: r.due_day, visibility: r.visibility, closedAt: r.closed_at ?? undefined,
+  billMin: opt(r.min_due), billMonth: r.bill_month ?? undefined
+})
+
+// ตารางบิลประจำมาทีหลัง ถ้ายังไม่ได้รัน fix-02-bills.sql แอปยังใช้ได้ แค่ยังไม่มีบิลประจำ
+export let billsReady = true
+const billRow = (c: CloudCtx, b: Bill) => ({
+  id: b.id, household_id: c.householdId, owner_id: toUid(c, b.owner), kind: b.kind, name: b.name, amount: b.amount, cycle: b.cycle,
+  due_day: b.dueDay, due_month: b.dueMonth ?? null, mode: b.mode, friends: b.friends, pay_to: b.payTo ?? null, my_share: b.myShare ?? null, collected: b.collected
+})
+const billFrom = (c: CloudCtx, r: any): Bill => ({
+  id: r.id, name: r.name, kind: r.kind, amount: num(r.amount), cycle: r.cycle, dueDay: r.due_day, dueMonth: r.due_month ?? undefined,
+  owner: toWho(c, r.owner_id), mode: r.mode, friends: r.friends ?? [], payTo: r.pay_to ?? undefined, myShare: opt(r.my_share), collected: r.collected ?? {}
 })
 
 const goalRow = (c: CloudCtx, g: Goal) => ({
@@ -69,6 +82,8 @@ export async function loadHousehold(c: CloudCtx, base: AppState): Promise<{ stat
     s.from('invites').select('code').eq('household_id', h).is('used_by', null).gt('expires_at', new Date().toISOString()).limit(1)
   ])
   for (const r of [hh, mem, debts, goals, txs, cats, days, snaps, inv]) if (r.error) throw r.error
+  const bills = await s.from('bills').select('*').eq('household_id', h).order('created_at')
+  billsReady = !bills.error
 
   const meRow = mem.data!.find((m: any) => m.user_id === c.myId)
   const pRow = mem.data!.find((m: any) => m.user_id !== c.myId)
@@ -90,6 +105,7 @@ export async function loadHousehold(c: CloudCtx, base: AppState): Promise<{ stat
     rules: { ...base.rules, ...hh.data!.rules },
     bonusMix: (hh.data!.bonus_mix ?? base.bonusMix) as [number, number, number],
     debts: debts.data!.map((r) => debtFrom(ctx, r)),
+    bills: (bills.data ?? []).map((r) => billFrom(ctx, r)),
     goals: goals.data!.map((r) => goalFrom(ctx, r)),
     txs: txs.data!.map((r) => txFrom(ctx, r)),
     categories: cats.data!.length ? cats.data!.map((r: any) => ({ id: r.id, name: r.name, kind: r.kind, color: r.color, budget: num(r.budget) })) : base.categories,
@@ -128,6 +144,8 @@ export async function pushChanges(c: CloudCtx, a: AppState, b: AppState) {
 
   const debts = diff(a.debts, b.debts)
   if (debts.changed.length) check(await s.from('debts').upsert(debts.changed.map((x) => debtRow(c, x))))
+  const bills = diff(a.bills, b.bills)
+  if (billsReady && bills.changed.length) check(await s.from('bills').upsert(bills.changed.map((x) => billRow(c, x))))
   const goals = diff(a.goals, b.goals)
   if (goals.changed.length) check(await s.from('goals').upsert(goals.changed.map((x) => goalRow(c, x))))
 
@@ -144,13 +162,14 @@ export async function pushChanges(c: CloudCtx, a: AppState, b: AppState) {
 
   if (debts.removed.length) check(await s.from('debts').delete().in('id', debts.removed))
   if (goals.removed.length) check(await s.from('goals').delete().in('id', goals.removed))
+  if (billsReady && bills.removed.length) check(await s.from('bills').delete().in('id', bills.removed))
 }
 
 // ===== ฟังการเปลี่ยนแปลงจากอีกเครื่อง =====
 export function subscribe(c: CloudCtx, onChange: () => void): () => void {
   const s = db()
   let ch: RealtimeChannel = s.channel('hh-' + c.householdId)
-  for (const table of ['debts', 'goals', 'transactions', 'daily_checks', 'members']) {
+  for (const table of ['debts', 'bills', 'goals', 'transactions', 'daily_checks', 'members']) {
     ch = ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: `household_id=eq.${c.householdId}` }, onChange)
   }
   ch.subscribe()

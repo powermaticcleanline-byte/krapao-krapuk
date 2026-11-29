@@ -4,21 +4,21 @@ import { minPayment, monthlyInterest, simulatePayoff, solveAnnualRate, type Debt
 import { Header, Switch } from '../components/ui'
 import type { Route } from '../components/nav'
 
-const KINDS: [DebtKind, string, string][] = [['card', 'บัตรเครดิต', 'รูดใช้ ดอกคิดรายวัน'], ['installment', 'ผ่อนเป็นงวด', 'ค่างวดเท่ากันทุกเดือน'], ['revolving', 'บัตรกดเงินสด', 'วงเงินหมุนเวียน'], ['hirePurchase', 'เช่าซื้อ', 'ผ่อนรถ ดอกคงที่']]
+const KINDS: [DebtKind, string, string][] = [['card', 'บัตรเครดิต', 'ยอดตามบิลทุกเดือน'], ['revolving', 'วงเงิน บัตรกดเงินสด', 'LINE BK ยอดตามบิล'], ['installment', 'ผ่อนเป็นงวด', 'ค่างวดเท่ากันทุกเดือน'], ['hirePurchase', 'เช่าซื้อ', 'ผ่อนรถ ดอกคงที่']]
 
 export default function AddDebt({ go }: { go: (r: Route) => void }) {
   const { s, actions } = useStore()
   const [kind, setKind] = useState<DebtKind>('card')
   const [owner, setOwner] = useState<Owner>(s.actingAs)
   const [name, setName] = useState('')
-  const [f, setF] = useState<Record<string, string>>({ balance: '', limit: '', rate: '16', minPct: '8', installment: '', terms: '', due: '5' })
+  const [f, setF] = useState<Record<string, string>>({ balance: '', min: '', rate: '', installment: '', terms: '', due: '' })
   const [guess, setGuess] = useState(true)
   const [err, setErr] = useState('')
   const set = (k: string) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   const num = (k: string) => Math.max(0, Number(f[k]) || 0)
   const rev = kind === 'card' || kind === 'revolving'
   const rate = kind === 'installment' && guess ? solveAnnualRate(num('balance'), num('installment'), num('terms')) : num('rate')
-  const draft = { id: 'x', name: name || 'หนี้ใหม่', kind, owner, original: num('balance'), balance: num('balance'), ratePct: rate, minPct: rev ? num('minPct') : undefined, installment: rev ? undefined : num('installment'), termsLeft: num('terms') || undefined, limit: num('limit') || undefined, dueDay: Math.min(31, Math.max(1, num('due') || 1)), visibility: 'all' as const }
+  const draft = { id: 'x', name: name || 'หนี้ใหม่', kind, owner, original: num('balance'), balance: num('balance'), ratePct: rate, billMin: rev ? num('min') : undefined, billMonth: rev ? `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}` : undefined, installment: rev ? undefined : num('installment'), termsLeft: num('terms') || undefined, dueDay: Math.min(31, Math.max(1, num('due') || 1)), visibility: 'all' as const }
   const sim = simulatePayoff([draft], 0, 'avalanche')
   const months = sim.months
   const field = (k: string, label: string, help?: string, suffix = '฿') => (
@@ -34,7 +34,9 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
   const save = () => {
     if (!name.trim()) return setErr('ตั้งชื่อหนี้ก้อนนี้ก่อน เช่น บัตรเครดิตธนาคาร')
     if (num('balance') <= 0) return setErr('ใส่ยอดคงเหลือ')
+    if (rev && f.min === '') return setErr('ใส่ยอดขั้นต่ำตามบิล')
     if (!rev && num('installment') <= 0) return setErr('ใส่ค่างวดต่อเดือน')
+    if (!(num('due') >= 1 && num('due') <= 31)) return setErr('ใส่วันครบกำหนด 1 ถึง 31')
     actions.addDebt({ ...draft, name: name.trim() })
     go('home')
   }
@@ -48,7 +50,7 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
       <div className="muted" style={{ fontSize: 13, marginTop: 16 }}>หนี้แบบไหน</div>
       <div role="group" aria-label="ชนิดหนี้" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8, marginTop: 6 }}>
         {KINDS.map(([k, n, h]) => (
-          <button key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setF({ ...f, rate: k === 'card' ? '16' : k === 'revolving' ? '25' : k === 'hirePurchase' ? '3' : '', minPct: k === 'card' ? '8' : '3' }) }}
+          <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}
             style={{ minHeight: 60, border: 0, borderRadius: 16, background: kind === k ? 'var(--ink)' : 'var(--surface)', color: kind === k ? 'var(--white)' : 'var(--ink)', cursor: 'pointer', padding: 8, lineHeight: 1.3 }}>
             <div style={{ fontSize: 14, fontWeight: 600 }}>{n}</div><div style={{ fontSize: 11, opacity: .8 }}>{h}</div>
           </button>
@@ -61,8 +63,8 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
       </div>
 
       <div className="group" style={{ padding: '0 14px 0 16px', marginTop: 16 }}>
-        {field("balance", rev ? 'ยอดคงค้างตอนนี้' : 'เงินต้นคงเหลือ', rev ? 'ดูจากใบแจ้งยอดล่าสุด' : 'ดูในแอปธนาคารหรือถามธนาคาร')}
-        {rev && field("limit", "วงเงิน", undefined)}
+        {field("balance", rev ? 'ยอดค้างทั้งหมดตามบิล' : 'เงินต้นคงเหลือ', rev ? 'ดูในแอปหรือใบแจ้งยอดล่าสุด' : 'ดูในแอปเจ้าหนี้')}
+        {rev && field("min", "ยอดขั้นต่ำตามบิล", 'บิลเดือนนี้เรียกขั้นต่ำเท่าไหร่')}
         {!rev && field("installment", "ค่างวดต่อเดือน", undefined)}
         {!rev && field("terms", "เหลืออีกกี่งวด", undefined, "งวด")}
         {kind === 'installment' && (
@@ -71,12 +73,11 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
             <Switch on={guess} onChange={setGuess} label="ให้แอปคิดดอกเบี้ยให้" />
           </div>
         )}
-        {!(kind === 'installment' && guess) && field("rate", "ดอกเบี้ย % ต่อปี", kind === 'card' ? 'บัตรเครดิตส่วนใหญ่ 16%' : kind === 'revolving' ? 'ส่วนใหญ่ไม่เกิน 25%' : kind === 'hirePurchase' ? 'ดอกเบี้ยคงที่ตามสัญญา' : undefined, "%")}
-        {rev && field("minPct", "ขั้นต่ำ % ของยอด", "ดูในใบแจ้งยอด", "%")}
+        {!(kind === 'installment' && guess) && field("rate", "ดอกเบี้ย % ต่อปี", 'ไม่บังคับ ไม่รู้เว้นว่างได้', "%")}
         {field("due", "ครบกำหนดวันที่", undefined, "ของเดือน")}
       </div>
 
-      <div style={{ marginTop: 16, padding: 16, borderRadius: 22, background: 'var(--c-mint)' }}>
+      {!rev && <div style={{ marginTop: 16, padding: 16, borderRadius: 22, background: 'var(--c-mint)' }}>
         <div style={{ fontSize: 14, fontWeight: 600 }}>ไซมัสคิดให้แล้ว</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10, marginTop: 10 }}>
           <Stat k={kind === 'installment' && guess ? 'ดอกเบี้ยจริงประมาณ' : 'ดอกเบี้ยต่อปี'} v={`${rate.toFixed(2)}%`} />
@@ -85,11 +86,11 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
           <Stat k={rev ? 'จ่ายแค่ขั้นต่ำ หมดใน' : 'หมดหนี้ใน'} v={draft.balance <= 0 ? '-' : months >= 600 ? 'นานมาก' : months >= 24 ? `${(months / 12).toFixed(1)} ปี` : `${months} เดือน`} />
         </div>
         <p style={{ margin: '10px 0 0', fontSize: 13, lineHeight: 1.55 }}>
-          {kind === 'card' ? `ถ้าจ่ายแค่ขั้นต่ำ จะเสียดอกเบี้ยรวมราว ${baht(sim.interest)} จ่ายเต็มยอดก่อนครบกำหนดจะไม่เสียดอกเลย` : kind === 'hirePurchase' ? 'เช่าซื้อโปะทีละนิดไม่ช่วยลดดอกเบี้ย แอปจะไม่เอาเงินโปะมาลงก้อนนี้' : rate >= 18 ? 'ดอกเบี้ยค่อนข้างสูง ก้อนนี้ควรโปะก่อน ลองถามธนาคารว่าโปะก่อนกำหนดมีค่าธรรมเนียมไหม' : `ดอกเบี้ยรวมที่เหลือราว ${baht(sim.interest)}`}
+          {kind === 'hirePurchase' ? 'เช่าซื้อโปะทีละนิดไม่ช่วยลดดอกเบี้ย แอปจะไม่เอาเงินโปะมาลงก้อนนี้' : rate >= 18 ? 'ดอกเบี้ยค่อนข้างสูง ก้อนนี้ควรโปะก่อน ลองถามธนาคารว่าโปะก่อนกำหนดมีค่าธรรมเนียมไหม' : `ดอกเบี้ยรวมที่เหลือราว ${baht(sim.interest)}`}
         </p>
-      </div>
+      </div>}
       {err && <div role="alert" style={{ color: 'var(--tomato)', fontSize: 13, marginTop: 12 }}>{err}</div>}
-      <p className="small muted" style={{ marginTop: 12, lineHeight: 1.6 }}>ดอกเบี้ยไม่คงที่ก็ไม่เป็นไร ทุกเดือนกดดินสอบนการ์ดหนี้ แก้ยอดตามใบแจ้งยอดใหม่ แผนจะปรับเอง</p>
+      {rev && <p className="small muted" style={{ marginTop: 12, lineHeight: 1.6 }}>ทุกเดือนพอบิลใหม่มา ไซมัสจะขึ้นว่ารอบิล แตะแล้วใส่ยอดจากบิลได้เลย ไม่ต้องคำนวณดอกเบี้ยเอง</p>}
       <button className="btn" onClick={save} style={{ marginTop: 12 }}>บันทึกหนี้ก้อนนี้</button>
     </div>
   )

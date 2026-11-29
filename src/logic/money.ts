@@ -22,6 +22,50 @@ export interface Debt {
   dueDay: number
   visibility: Visibility
   closedAt?: string
+  billMin?: number // บัตร / วงเงิน: ยอดขั้นต่ำตามบิลล่าสุด
+  billMonth?: string // บิลล่าสุดเป็นของเดือนไหน YYYY-MM
+}
+
+/** บิลประจำ: ค่าสมาชิก (สตรีมมิ่ง) หรือบิลคงที่ (เน็ต โทรศัพท์) */
+export type BillMode = 'solo' | 'collect' | 'payFriend'
+export interface Friend { id: string; name: string; share: number }
+export interface Bill {
+  id: string
+  name: string
+  kind: 'sub' | 'fixed'
+  amount: number // ราคาเต็มต่อรอบ
+  cycle: 'month' | 'year'
+  dueDay: number
+  dueMonth?: number // รายปี: เดือนที่จ่าย 1-12
+  owner: Owner
+  mode: BillMode // solo: จ่ายเอง, collect: เราจ่ายเต็มแล้วเก็บเพื่อน, payFriend: โอนส่วนของเราให้เพื่อน
+  friends: Friend[]
+  payTo?: string
+  myShare?: number
+  collected: Record<string, string[]> // รอบ YYYY-MM -> id เพื่อนที่คืนเงินแล้ว
+}
+
+/** ยอดที่ต้องจ่ายออกไปในรอบนี้ */
+export function billPay(b: Bill): number {
+  return b.mode === 'payFriend' ? (b.myShare ?? 0) : b.amount
+}
+/** ส่วนที่เป็นของเราจริงๆ ต่อรอบ */
+export function billOurs(b: Bill): number {
+  if (b.mode === 'payFriend') return b.myShare ?? 0
+  if (b.mode === 'collect') return Math.max(0, b.amount - b.friends.reduce((a, f) => a + f.share, 0))
+  return b.amount
+}
+/** ค่าเฉลี่ยต่อเดือน ใช้ในแผนแบ่งเงิน */
+export function billMonthly(b: Bill): number {
+  return b.cycle === 'year' ? billOurs(b) / 12 : billOurs(b)
+}
+/** เดือนนี้ (1-12) ต้องจ่ายบิลนี้ไหม */
+export function billDueIn(b: Bill, month: number): boolean {
+  return b.cycle === 'month' || (b.dueMonth ?? 1) === month
+}
+/** แบ่งเท่ากันทุกคนรวมเรา ปัดเศษให้เราเป็นคนรับส่วนต่าง */
+export function equalShare(amount: number, friends: number): number {
+  return friends <= 0 ? 0 : Math.floor(amount / (friends + 1))
 }
 
 export interface Goal {
@@ -67,6 +111,7 @@ export function isOpen(d: Debt) {
 export function minPayment(d: Debt): number {
   if (!isOpen(d)) return 0
   if (d.kind === 'card' || d.kind === 'revolving') {
+    if (d.billMin != null) return round(Math.min(d.balance, d.billMin))
     const pct = d.minPct ?? (d.kind === 'card' ? 8 : 3)
     return round(Math.min(d.balance, Math.max(d.balance * pct / 100, MIN_FLOOR)))
   }
@@ -110,7 +155,8 @@ export interface DebtLine { id: string; min: number; extra: number; shouldPay: n
 
 export interface MonthPlan {
   income: number
-  budget: number
+  budget: number // งบบ้าน รวมบิลประจำแล้ว
+  fixed: number // บิลประจำเฉลี่ยต่อเดือน (ส่วนของเรา)
   mins: number
   save: number
   emergencyTopUp: number
@@ -124,10 +170,11 @@ export interface MonthPlan {
 }
 
 /** แผนแบ่งเงินรายเดือน ตามสเปก: ขั้นต่ำ → เก็บก่อน → โปะ → เหลือใช้เอง */
-export function computePlan(input: { incomes: Incomes; debts: Debt[]; goals: Goal[]; categories: Category[]; rules: Rules }): MonthPlan {
+export function computePlan(input: { incomes: Incomes; debts: Debt[]; goals: Goal[]; categories: Category[]; rules: Rules; bills?: Bill[] }): MonthPlan {
   const { incomes, debts, goals, categories, rules } = input
   const income = incomes.me + incomes.partner
-  const budget = categories.filter((c) => c.kind === 'expense').reduce((a, c) => a + c.budget, 0)
+  const fixed = Math.round((input.bills ?? []).reduce((a, b) => a + billMonthly(b), 0))
+  const budget = categories.filter((c) => c.kind === 'expense').reduce((a, c) => a + c.budget, 0) + fixed
   const open = debts.filter(isOpen)
   const mins = open.reduce((a, d) => a + minPayment(d), 0)
   const shared = goals.filter((g) => !g.secret && g.saved < g.target)
@@ -169,7 +216,7 @@ export function computePlan(input: { incomes: Incomes; debts: Debt[]; goals: Goa
     transfer = { me, partner: need - me }
   }
   return {
-    income, budget, mins, save, emergencyTopUp, extra,
+    income, budget, fixed, mins, save, emergencyTopUp, extra,
     buffer: buffer + unplaced, free, short: free < 0 ? -free : 0, lines, transfer,
     keep: { me: incomes.me - transfer.me, partner: incomes.partner - transfer.partner }
   }

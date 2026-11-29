@@ -1,61 +1,101 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { baht, useStore, whoName } from '../store/store'
-import { isOpen, paidFraction, prepayOrder, type Debt } from '../logic/money'
-import { daysUntilDue } from '../logic/dates'
-import { Confetti, Icon, ICON, SEAMUS, Sheet, sparkPath, Clover } from '../components/ui'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { baht, useStore } from '../store/store'
+import { billDueIn, billOurs, billPay, equalShare, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
+import { MONTHS_LONG } from '../logic/dates'
+import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
 
-const CARD_BG = ['var(--c-butter)', 'var(--c-rose)', 'var(--c-mint)', 'var(--c-sky)', 'var(--c-lilac)']
-const KIND_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.bag, installment: ICON.bag, hirePurchase: ICON.car }
-const PEEK = 46, CARD_H = 156
+const pad = (n: number) => String(n).padStart(2, '0')
+const today = () => new Date()
+const monthKey = (d = today()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
+const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10))
+const statement = (d: Debt) => d.kind === 'card' || d.kind === 'revolving'
+
+/** จำนวนวันจากวันนี้ถึงวันครบกำหนดของเดือนนี้ ติดลบ = เลยกำหนดแล้ว */
+function daysLeft(dueDay: number) {
+  const t = today()
+  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()
+  return Math.min(dueDay, last) - t.getDate()
+}
+const whenText = (day: number, days: number) => (days === 0 ? `ครบวันนี้` : days < 0 ? `เลยกำหนดมา ${-days} วัน` : `ครบวันที่ ${day} อีก ${days} วัน`)
+
+const DEBT_TINT: Record<Debt['kind'], string> = { card: 'var(--c-sky)', revolving: 'var(--c-sky)', installment: 'var(--c-butter)', hirePurchase: 'var(--c-sand)' }
+const DEBT_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.card, installment: ICON.bag, hirePurchase: ICON.car }
+
+type State = 'wait' | 'due' | 'paid'
+interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; amount: number; days: number; state: State; tint: string; icon: string; note: string }
 
 export default function Home({ go }: { go: (r: Route) => void }) {
-  const { s, plan, actions } = useStore()
-  const [sel, setSel] = useState(0)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
+  const { s, plan } = useStore()
+  const [open, setOpen] = useState<{ kind: 'debt' | 'bill'; id: string } | null>(null)
+  const [showPaid, setShowPaid] = useState(false)
   const [tip, setTip] = useState(0)
   const [jump, setJump] = useState(0)
-  const [confirmDel, setConfirmDel] = useState<Debt | null>(null)
   const [done, setDone] = useState<{ name: string; amt: number; note: string } | null>(null)
 
+  const month = monthKey()
+  const monthNo = today().getMonth() + 1
   const me = s.actingAs
-  const month = new Date().toISOString().slice(0, 7)
-  // หนี้ส่วนตัวของอีกคน: ไม่ให้เห็นก็ไม่โชว์ แค่ยอดรวมก็ซ่อนชื่อและรายละเอียด
   const other = me === 'me' ? 'partner' : 'me'
-  const cards = useMemo(() => s.debts.filter(isOpen).filter((d) => !(d.owner === other && d.visibility === 'hidden')), [s.debts, other])
-  const hiddenDetail = (d: Debt) => d.owner === other && d.visibility === 'total'
-  const ownerName = (d: Debt) => (d.owner === 'partner' ? s.partner.name : s.me.name)
-  const label = (d: Debt) => (hiddenDetail(d) ? `หนี้ส่วนตัวของ${ownerName(d)}` : d.name)
-  const paidThisMonth = (d: Debt) => s.txs.some((t) => t.source === 'debt' && t.refId === d.id && t.date.startsWith(month))
+  const masked = (d: Debt) => d.owner === other && d.visibility === 'total'
+  const ownerName = (o: Debt['owner']) => (o === 'both' ? 'เราสองคน' : o === 'partner' ? s.partner.name : s.me.name)
+  const label = (d: Debt) => (masked(d) ? `หนี้ส่วนตัวของ${ownerName(d.owner)}` : d.name)
+  const paidSum = (src: 'debt' | 'recurring', id: string) => s.txs.filter((t) => t.source === src && t.refId === id && t.kind === 'expense' && t.date.startsWith(month)).reduce((a, t) => a + t.amount, 0)
   const line = (d: Debt) => plan.lines.find((l) => l.id === d.id)
-  const active = cards[Math.min(sel, Math.max(0, cards.length - 1))]
-  const frac = paidFraction(s.debts)
-  const total = s.debts.reduce((a, d) => a + d.balance, 0)
 
-  const dueSoon = cards.filter((d) => !paidThisMonth(d) && daysUntilDue(d.dueDay) <= 3).sort((a, b) => daysUntilDue(a.dueDay) - daysUntilDue(b.dueDay))[0]
-  const target = prepayOrder(s.debts, s.rules.method)[0]
+  const debts = s.debts.filter(isOpen).filter((d) => !(d.owner === other && d.visibility === 'hidden'))
+  const dueBills = s.bills.filter((b) => billDueIn(b, monthNo))
+  const laterBills = s.bills.filter((b) => !billDueIn(b, monthNo))
+
+  const items: Item[] = useMemo(() => {
+    const out: Item[] = []
+    for (const d of debts) {
+      const paid = paidSum('debt', d.id)
+      const wait = statement(d) && d.billMonth !== month && !paid
+      const days = daysLeft(d.dueDay)
+      const note = paid ? `จ่ายแล้ว ${baht(paid)}`
+        : wait ? (d.billMin != null ? `รอบิลเดือนนี้ บิลก่อนขั้นต่ำ ${baht(d.billMin)}` : 'รอบิล แตะเพื่อใส่ยอดจากบิล')
+        : whenText(d.dueDay, days) + (d.termsLeft ? ` เหลือ ${d.termsLeft} งวด` : '')
+      out.push({ key: 'd' + d.id, kind: 'debt', id: d.id, name: label(d), amount: paid || (line(d)?.shouldPay ?? minPayment(d)), days, state: paid ? 'paid' : wait ? 'wait' : 'due', tint: DEBT_TINT[d.kind], icon: DEBT_ICON[d.kind], note })
+    }
+    for (const b of dueBills) {
+      const paid = paidSum('recurring', b.id)
+      const days = daysLeft(b.dueDay)
+      const how = b.mode === 'collect' ? `หาร ${b.friends.length + 1} คน ส่วนเรา ${baht(billOurs(b))}` : b.mode === 'payFriend' ? `โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : b.cycle === 'year' ? 'รายปี' : ''
+      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : [whenText(b.dueDay, days), how].filter(Boolean).join(' ')
+      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, amount: paid || billPay(b), days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
+    }
+    return out
+  }, [s, plan, month]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const todo = items.filter((i) => i.state !== 'paid').sort((a, b) => a.days - b.days)
+  const paid = items.filter((i) => i.state === 'paid')
+  const collect = dueBills.filter((b) => b.mode === 'collect').map((b) => {
+    const got = b.collected[month] ?? []
+    const owe = b.friends.filter((f) => !got.includes(f.id))
+    return { b, owe, sum: owe.reduce((a, f) => a + f.share, 0) }
+  }).filter((x) => x.owe.length > 0)
+
+  const left = todo.reduce((a, i) => a + i.amount, 0)
+  const paidAmt = paid.reduce((a, i) => a + i.amount, 0)
+  const frac = left + paidAmt > 0 ? paidAmt / (left + paidAmt) : 0
+  const debtTotal = s.debts.reduce((a, d) => a + d.balance, 0)
+  const freed = paidFraction(s.debts)
+
+  const urgent = todo.find((i) => i.state === 'due' && i.days <= 3)
+  const waiting = todo.filter((i) => i.state === 'wait')
   const tips: [keyof typeof SEAMUS, string][] = [
-    dueSoon ? ['alert', `อีก ${daysUntilDue(dueSoon.dueDay)} วันครบกำหนด${label(dueSoon)} ควรจ่าย ${baht(line(dueSoon)?.shouldPay ?? 0)}`] : ['cozy', `เดือนนี้ควรจ่ายหนี้รวม ${baht(plan.mins + plan.extra)} ไซมัสจำไว้ให้แล้ว`],
-    target ? ['cozy', `โปะ${label(target)}ก่อนนะ ${s.rules.method === 'avalanche' ? 'ดอกแพงสุด' : 'ก้อนเล็กสุด'}`] : ['happy', 'ไม่มีหนี้ให้โปะแล้ว เก่งที่สุด'],
-    ['happy', frac > 0.25 ? `ปลดไปแล้ว ${Math.round(frac * 100)}% เกินหนึ่งในสี่แล้ว` : `ปลดไปแล้ว ${Math.round(frac * 100)}% ค่อยๆ ไปด้วยกัน`]
+    urgent ? ['alert', urgent.days < 0 ? `${urgent.name}เลยกำหนดแล้ว รีบจ่าย ${baht(urgent.amount)} นะ` : `${urgent.days === 0 ? 'วันนี้' : `อีก ${urgent.days} วัน`}ครบกำหนด${urgent.name} ควรจ่าย ${baht(urgent.amount)}`]
+      : todo.length ? ['cozy', `เดือนนี้เหลือต้องจ่ายอีก ${todo.length} รายการ ไซมัสเรียงตามวันให้แล้ว`] : ['happy', 'เดือนนี้จ่ายครบทุกรายการแล้ว เก่งมาก'],
+    waiting.length ? ['cozy', `มี ${waiting.length} ใบรอบิลเดือนนี้ เปิดแอปเจ้าหนี้ แล้วมาใส่ยอดนะ`] : ['happy', `จ่ายแล้ว ${Math.round(frac * 100)}% ของเดือนนี้`],
+    collect.length ? ['cozy', `ยังไม่ได้เงินค่า${collect[0].b.name}จากเพื่อน ${collect[0].owe.length} คน`] : ['happy', `หนี้ทั้งหมดปลดไปแล้ว ${Math.round(freed * 100)}%`]
   ]
   const [mood, say] = jump && done ? (['happy', `จ่าย${done.name}แล้ว เก่งมาก`] as const) : tips[tip % tips.length]
+  const hide = s.reminders.hideHome
 
-  const commit = () => {
-    const n = Number(draft)
-    if (active && draft !== '' && Number.isFinite(n) && n >= 0) { actions.setDebtBalance(active.id, n); actions.say(`อัปเดตยอด${active.name}เป็น ${baht(n)} แล้ว`) }
-    setEditing(false)
-  }
-  const pay = () => {
-    if (!active) return
-    const amt = Math.min(line(active)?.shouldPay ?? 0, active.balance)
-    if (amt <= 0) return
-    actions.payDebt(active.id, amt)
-    const left = active.balance - amt
-    setDone({ name: active.name, amt, note: left <= 0.5 ? 'ปิดหนี้ก้อนนี้ได้แล้ว ไซมัสภูมิใจมาก' : `เหลือ ${baht(left)} หนี้ทั้งหมดเหลือ ${baht(total - amt)}` })
-    setJump((j) => j + 1)
-  }
+  const celebrate = (name: string, amt: number, note: string) => { setOpen(null); setDone({ name, amt, note }); setJump((j) => j + 1) }
+  const openDebt = open?.kind === 'debt' ? s.debts.find((d) => d.id === open.id) : undefined
+  const openBill = open?.kind === 'bill' ? s.bills.find((b) => b.id === open.id) : undefined
 
   return (
     <div className="screen">
@@ -75,17 +115,17 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             <path className="tw tw2" d={sparkPath(130, 70, 5)} style={{ fill: 'var(--spark)' }} />
             <path className="tw" d={sparkPath(112, 18, 4)} style={{ fill: 'var(--confetti-1)' }} />
             <rect x="4" y="64" width="7" height="12" rx="2" transform="rotate(22 7 70)" style={{ fill: 'var(--confetti-1)' }} />
-            <rect x="132" y="128" width="7" height="12" rx="2" transform="rotate(-18 135 134)" style={{ fill: 'var(--confetti-2)' }} />
           </g>
         </svg>
         <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 130px)' }}>
-          <div className="small muted" style={{ fontSize: 13 }}>หนี้ที่เหลือของเรา</div>
-          <div className="fig" style={{ fontSize: 'clamp(30px, 10vw, 40px)', lineHeight: 1.15, whiteSpace: 'nowrap' }}>{s.reminders.hideHome ? '฿ • • • • •' : baht(total)}</div>
-          <button onClick={() => go('journey')} aria-label={`ปลดหนี้แล้ว ${Math.round(frac * 100)} เปอร์เซ็นต์ ดูเส้นทางของเรา`} style={{ display: 'block', marginTop: 12, border: 0, background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-            <span aria-hidden="true" style={{ display: 'flex', gap: 3 }}>
-              {Array.from({ length: 10 }, (_, k) => <Clover key={k} size={17} rotate={0} crayon={false} color={frac * 10 - k >= 0.5 ? 'var(--clover)' : 'var(--clover-off)'} />)}
-            </span>
-            <span style={{ display: 'block', fontSize: 12, marginTop: 6, textDecoration: 'underline', textUnderlineOffset: 3 }}>ปลดแล้ว {Math.round(frac * 100)}% ดูเส้นทางของเรา</span>
+          <div className="small muted" style={{ fontSize: 13 }}>{MONTHS_LONG[monthNo - 1]}ต้องจ่ายอีก</div>
+          <div className="fig" style={{ fontSize: 'clamp(30px, 10vw, 40px)', lineHeight: 1.15, whiteSpace: 'nowrap' }}>{hide ? '฿ • • • • •' : baht(left)}</div>
+          <span aria-hidden="true" style={{ display: 'flex', gap: 3, marginTop: 10 }}>
+            {Array.from({ length: 10 }, (_, k) => <Clover key={k} size={17} rotate={0} crayon={false} color={frac * 10 - k >= 0.5 ? 'var(--clover)' : 'var(--clover-off)'} />)}
+          </span>
+          <div style={{ fontSize: 12, marginTop: 6 }}>จ่ายแล้ว {hide ? '•••' : baht(paidAmt)} จาก {hide ? '•••' : baht(left + paidAmt)}</div>
+          <button onClick={() => go('journey')} style={{ display: 'block', marginTop: 6, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            หนี้ทั้งหมด {hide ? '•••' : baht(debtTotal)} ปลดแล้ว {Math.round(freed * 100)}%
           </button>
         </div>
         <button onClick={() => { setTip((t) => t + 1); setDone(null); setJump((j) => j + 1) }} aria-label="จิ้มน้องไซมัส" style={{ position: 'absolute', right: -6, bottom: 0, width: 150, height: 196, border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
@@ -93,94 +133,270 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </button>
       </div>
 
-      {cards.length === 0 ? (
-        <div style={{ textAlign: 'center', marginTop: 40 }}>
-          <img src={SEAMUS.happy} alt="" width={160} height={160} style={{ objectFit: 'contain' }} />
-          <p className="h2" style={{ marginTop: 8 }}>ยังไม่มีหนี้ในกระเป๋า</p>
-          <p className="muted" style={{ fontSize: 14 }}>เพิ่มหนี้ก้อนแรก แล้วไซมัสจะวางแผนจ่ายให้</p>
-          <button className="btn" onClick={() => go('add-debt')} style={{ marginTop: 12 }}>เพิ่มหนี้</button>
+      {items.length === 0 && collect.length === 0 ? (
+        <div style={{ textAlign: 'center', marginTop: 32 }}>
+          <p className="h2">ยังไม่มีอะไรต้องจ่าย</p>
+          <p className="muted" style={{ fontSize: 14 }}>เพิ่มหนี้ หรือบิลประจำอย่างค่าเน็ต ค่าสตรีมมิ่ง แล้วไซมัสจะเรียงให้ทุกเดือน</p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button className="btn" onClick={() => go('add-debt')}>เพิ่มหนี้</button>
+            <button className="btn" onClick={() => go('add-bill')} style={{ background: 'var(--ink)' }}>เพิ่มบิลประจำ</button>
+          </div>
         </div>
       ) : (
-        <div style={{ position: 'relative', height: (cards.length - 1) * PEEK + CARD_H + (cards.findIndex((c) => c.id === active?.id) === cards.length - 1 ? 0 : CARD_H - PEEK), marginTop: 20, transition: 'height .4s' }}>
-          {cards.map((d, i) => {
-            const on = d.id === active?.id
-            const idx = cards.findIndex((c) => c.id === active?.id)
-            const top = i * PEEK + (i > idx ? CARD_H - PEEK : 0)
-            const l = line(d)
-            const hidden = hiddenDetail(d)
-            return (
-              <div key={d.id} className="deal" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: CARD_H, borderRadius: 24, background: CARD_BG[s.debts.findIndex((x) => x.id === d.id) % CARD_BG.length], boxShadow: on ? 'var(--lift)' : '0 -4px 12px -6px rgba(74,52,40,.16)', transform: `translateY(${top}px)`, transition: 'transform .55s cubic-bezier(.34,1.35,.5,1)', animationDelay: `${80 + i * 90}ms` }}>
-                <button onClick={() => { setSel(i); setEditing(false) }} aria-expanded={on} aria-label={`เปิดการ์ด${hidden ? 'หนี้ส่วนตัว' : d.name}`}
-                  style={{ display: 'flex', width: '100%', height: PEEK, padding: '0 20px', alignItems: 'center', justifyContent: 'space-between', border: 0, background: 'transparent', cursor: 'pointer' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 14, background: 'rgba(255,255,255,.7)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon d={d.owner === 'both' && d.kind === 'installment' ? ICON.home : KIND_ICON[d.kind]} size={16} width={1.9} /></span>
-                    <span style={{ fontSize: 15, fontWeight: 600 }}>{label(d)}</span>
-                  </span>
-                  <span className="fig" style={{ fontSize: 21 }}>{s.reminders.hideHome ? '• • •' : baht(d.balance)}</span>
-                </button>
-                {on && !hidden && (
-                  <div style={{ padding: '0 20px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }} className="muted">
-                      <span>ของ{whoName(s, d.owner)} ดอกเบี้ย {d.ratePct}%</span>
-                      <span>{paidThisMonth(d) ? 'เดือนนี้จ่ายแล้ว' : `ครบวันที่ ${d.dueDay} อีก ${daysUntilDue(d.dueDay)} วัน`}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
-                      <div className="bar-track" style={{ flex: 1 }}><div className="bar-fill" style={{ transform: `scaleX(${Math.max(0, 1 - d.balance / d.original)})` }} /></div>
-                      <span style={{ fontSize: 12 }}>{l && l.extra > 0 ? `ขั้นต่ำ ${baht(l.min)} + โปะ ${baht(l.extra)}` : `ขั้นต่ำ ${baht(l?.min ?? 0)}`}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-                      {!editing ? (
-                        <>
-                          <button onClick={pay} style={{ flex: 1, height: 44, borderRadius: 22, border: 0, background: 'var(--accent)', color: 'var(--white)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>จ่ายงวดนี้แล้ว {baht(l?.shouldPay ?? 0)}</button>
-                          <button className="icon-btn" onClick={() => { setDraft(String(d.balance)); setEditing(true) }} aria-label={`แก้ยอดคงเหลือ${d.name}`} title="แก้ยอดคงเหลือ" style={{ background: 'rgba(255,255,255,.7)' }}><Icon d={ICON.pencil} size={18} /></button>
-                        </>
-                      ) : (
-                        <>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1, height: 44, padding: '0 14px', borderRadius: 22, background: 'var(--surface)' }}>
-                            <span aria-hidden="true" className="fig" style={{ fontSize: 18 }}>฿</span>
-                            <input autoFocus type="number" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`ยอดคงเหลือใหม่ของ${d.name}`}
-                              onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false) }}
-                              style={{ width: '100%', minWidth: 0, border: 0, background: 'transparent', textAlign: 'right', fontFamily: 'var(--display)', fontSize: 19, color: 'var(--ink)', outline: 'none' }} />
-                          </span>
-                          <button className="icon-btn" onClick={commit} aria-label="บันทึกยอดใหม่" style={{ background: 'var(--accent)', color: 'var(--white)' }}><Icon d={ICON.check} size={18} width={2.6} /></button>
-                          <button className="icon-btn" onClick={() => setEditing(false)} aria-label="ยกเลิก" style={{ background: 'rgba(255,255,255,.7)' }}><Icon d={ICON.close} size={14} width={2.6} /></button>
-                          {d.owner !== other && <button className="icon-btn" onClick={() => setConfirmDel(d)} aria-label={`ลบ${d.name}`} title="ลบหนี้ก้อนนี้" style={{ background: 'rgba(255,255,255,.7)', color: 'var(--tomato)' }}><Icon d={ICON.trash} size={18} /></button>}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {on && hidden && <p className="muted" style={{ padding: '0 20px', fontSize: 13, margin: 0 }}>{ownerName(d)}ตั้งให้เห็นแค่ยอดรวมของหนี้ก้อนนี้</p>}
-              </div>
-            )
-          })}
-        </div>
+        <>
+          {todo.length > 0 && <Group title="ต้องจ่าย">{todo.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
+          {collect.length > 0 && (
+            <Group title="รอเก็บเงินเพื่อน">
+              {collect.map(({ b, owe, sum }) => (
+                <Row key={'c' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
+                  item={{ key: 'c' + b.id, kind: 'bill', id: b.id, name: `ค่า${b.name}`, amount: sum, days: 0, state: 'due', tint: 'var(--pig)', icon: ICON.users, note: `ยังไม่ได้จาก ${owe.map((f) => f.name).join(' ')}` }} />
+              ))}
+            </Group>
+          )}
+          {paid.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <button onClick={() => setShowPaid(!showPaid)} aria-expanded={showPaid} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 44, border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}>
+                จ่ายแล้ว {paid.length} รายการ
+                <Icon d={ICON.chev} size={14} style={{ transform: `rotate(${showPaid ? 90 : 0}deg)`, transition: 'transform .2s' }} />
+              </button>
+              {showPaid && <div className="group">{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
+            </div>
+          )}
+          {laterBills.length > 0 && (
+            <Group title="รายปี ยังไม่ถึงรอบ">
+              {laterBills.map((b) => (
+                <Row key={'l' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
+                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, name: b.name, amount: billPay(b), days: 99, state: 'paid', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
+              ))}
+            </Group>
+          )}
+        </>
       )}
 
-      {confirmDel && (
-        <Sheet title={`ลบ${confirmDel.name}?`} onClose={() => setConfirmDel(null)}>
-          <p style={{ margin: '0 0 16px' }}>หนี้ก้อนนี้จะหายจากทั้งสองเครื่อง ประวัติแก้ยอดของก้อนนี้จะหายด้วย รายการจ่ายหนี้ที่จดไว้ในรายรับจ่ายยังอยู่ ลบแล้วกู้คืนไม่ได้</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setConfirmDel(null)} style={{ flex: 1, height: 44, borderRadius: 22, border: 0, background: 'var(--hair)', color: 'var(--ink)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>เก็บไว้</button>
-            <button onClick={() => { actions.deleteDebt(confirmDel.id); setConfirmDel(null); setEditing(false); setSel(0) }} style={{ flex: 1, height: 44, borderRadius: 22, border: 0, background: 'var(--tomato)', color: 'var(--white)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>ลบหนี้</button>
-          </div>
-        </Sheet>
-      )}
+      {openDebt && <DebtSheet d={openDebt} title={label(openDebt)} masked={masked(openDebt)} canDelete={openDebt.owner !== other} ownerName={ownerName(openDebt.owner)} month={month}
+        paid={paidSum('debt', openDebt.id)} should={line(openDebt)?.shouldPay ?? minPayment(openDebt)} extra={line(openDebt)?.extra ?? 0}
+        onClose={() => setOpen(null)} onPaid={celebrate} />}
+      {openBill && <BillSheet b={openBill} month={month} due={billDueIn(openBill, monthNo)} paid={paidSum('recurring', openBill.id)} onClose={() => setOpen(null)} onPaid={celebrate} />}
 
       {done && (
         <Sheet title="จ่ายสำเร็จ" onClose={() => setDone(null)}>
           <div style={{ position: 'relative', textAlign: 'center' }}>
             <Confetti />
-            <img className="cheer" src={SEAMUS.happy} alt="น้องไซมัสดีใจ ถือมือถือที่ขึ้นว่าชำระหนี้สำเร็จ" width={200} height={200} style={{ objectFit: 'contain', position: 'relative' }} />
+            <img className="cheer" src={SEAMUS.happy} alt="น้องไซมัสดีใจ ถือมือถือที่ขึ้นว่าชำระสำเร็จ" width={200} height={200} style={{ objectFit: 'contain', position: 'relative' }} />
             <div className="fig" style={{ fontSize: 24 }}>จ่าย{done.name}แล้ว</div>
             <div className="fig" style={{ fontSize: 42, color: 'var(--accent)', lineHeight: 1.2 }}>{baht(done.amt)}</div>
             <p className="muted" style={{ margin: '6px 0 0', fontSize: 14 }}>{done.note}</p>
-            <p className="small muted" style={{ marginTop: 4 }}>บันทึกเป็นรายจ่ายหมวดจ่ายหนี้ให้แล้ว</p>
             <button className="btn" onClick={() => setDone(null)} style={{ marginTop: 16 }}>เยี่ยมเลย</button>
           </div>
         </Sheet>
       )}
     </div>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section style={{ marginTop: 18 }}>
+      <h2 className="muted" style={{ fontSize: 13, fontWeight: 400, margin: '0 0 6px' }}>{title}</h2>
+      <div className="group">{children}</div>
+    </section>
+  )
+}
+
+function Row({ item: i, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
+  const late = i.state === 'due' && i.days < 0
+  return (
+    <button onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 64, padding: '10px 16px', border: 0, borderBottom: '1px solid var(--hair)', background: 'transparent', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)' }}>
+      <span aria-hidden="true" style={{ width: 38, height: 38, flex: 'none', borderRadius: 19, background: i.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: i.state === 'paid' ? 0.6 : 1 }}>
+        <Icon d={i.state === 'paid' && i.days !== 99 ? ICON.check : i.icon} size={18} width={2} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
+        <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45 }}>{i.note}</span>
+      </span>
+      <span style={{ textAlign: 'right', flex: 'none' }}>
+        <span className="fig" style={{ display: 'block', fontSize: 18, color: i.state === 'paid' ? 'var(--muted)' : 'var(--ink)' }}>{hide ? '•••' : (i.state === 'wait' ? '~' : '') + baht(i.amount)}</span>
+        {i.state === 'wait' && <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 8px', borderRadius: 10, background: 'var(--c-butter)', fontSize: 11 }}>รอบิล</span>}
+      </span>
+    </button>
+  )
+}
+
+const btn = (bg: string, fg: string): CSSProperties => ({ flex: 1, minHeight: 48, borderRadius: 24, border: 0, background: bg, color: fg, fontSize: 15, fontWeight: 600, cursor: 'pointer', padding: '0 14px' })
+
+function NumInput({ label, value, onChange, suffix = '฿' }: { label: string; value: string; onChange: (v: string) => void; suffix?: string }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 56, borderBottom: '1px solid var(--hair)' }}>
+      <span style={{ fontSize: 14 }}>{label}</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4, height: 44, padding: '0 12px', borderRadius: 14, background: 'var(--bg)' }}>
+        {suffix === '฿' && <span className="fig" aria-hidden="true">฿</span>}
+        <input type="number" inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} style={{ width: 96, border: 0, background: 'transparent', textAlign: 'right', fontFamily: 'var(--display)', fontSize: 18, color: 'var(--ink)', outline: 'none' }} />
+        {suffix !== '฿' && <span style={{ fontSize: 13 }}>{suffix}</span>}
+      </span>
+    </label>
+  )
+}
+
+function OtherAmount({ onPay, label = 'จ่ายจำนวนอื่น' }: { onPay: (n: number) => void; label?: string }) {
+  const [on, setOn] = useState(false)
+  const [v, setV] = useState('')
+  if (!on) return <button onClick={() => setOn(true)} style={{ ...btn('transparent', 'var(--accent)'), flex: 'none', width: '100%', minHeight: 44, textDecoration: 'underline', textUnderlineOffset: 3 }}>{label}</button>
+  const n = Number(v)
+  return (
+    <div style={{ marginTop: 6 }}>
+      <NumInput label="จ่ายไป" value={v} onChange={setV} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <button onClick={() => setOn(false)} style={btn('var(--hair)', 'var(--ink)')}>ยกเลิก</button>
+        <button disabled={!(n > 0)} onClick={() => onPay(n)} style={{ ...btn('var(--accent)', 'var(--white)'), opacity: n > 0 ? 1 : 0.5 }}>บันทึกการจ่าย</button>
+      </div>
+    </div>
+  )
+}
+
+function ConfirmDelete({ what, note, onDelete }: { what: string; note: string; onDelete: () => void }) {
+  const [ask, setAsk] = useState(false)
+  if (!ask) return <button onClick={() => setAsk(true)} style={{ ...btn('transparent', 'var(--tomato)'), flex: 'none', width: '100%', minHeight: 44, marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><Icon d={ICON.trash} size={16} />ลบ{what}</button>
+  return (
+    <div style={{ marginTop: 12, padding: 14, borderRadius: 18, background: 'var(--bg)' }}>
+      <p style={{ margin: '0 0 12px', fontSize: 14, lineHeight: 1.55 }}>{note} ลบแล้วกู้คืนไม่ได้</p>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button onClick={() => setAsk(false)} style={btn('var(--hair)', 'var(--ink)')}>เก็บไว้</button>
+        <button onClick={onDelete} style={btn('var(--tomato)', 'var(--white)')}>ลบ{what}</button>
+      </div>
+    </div>
+  )
+}
+
+function DebtSheet({ d, title, masked, canDelete, ownerName, month, paid, should, extra, onClose, onPaid }: {
+  d: Debt; title: string; masked: boolean; canDelete: boolean; ownerName: string; month: string; paid: number; should: number; extra: number
+  onClose: () => void; onPaid: (name: string, amt: number, note: string) => void
+}) {
+  const { actions } = useStore()
+  const st = statement(d)
+  const waiting = st && d.billMonth !== month
+  const [bill, setBill] = useState({ balance: String(d.balance), min: '', day: String(d.dueDay) })
+  const pay = (amt: number) => {
+    const a = Math.min(amt, d.balance)
+    if (a <= 0) return
+    actions.payDebt(d.id, a)
+    const left = d.balance - a
+    onPaid(title, a, left <= 0.5 ? 'ปิดหนี้ก้อนนี้ได้แล้ว ไซมัสภูมิใจมาก' : `ก้อนนี้เหลือ ${baht(left)}`)
+  }
+  const saveBill = () => {
+    const balance = Number(bill.balance), min = Number(bill.min), day = Math.round(Number(bill.day))
+    if (!(balance >= 0) || !(min >= 0) || bill.min === '' || !(day >= 1 && day <= 31)) return
+    actions.updateDebt(d.id, { billMin: min, billMonth: month, dueDay: day })
+    if (balance !== d.balance) actions.setDebtBalance(d.id, balance)
+    actions.say(`ใส่บิล${d.name}เดือนนี้แล้ว`)
+  }
+
+  if (masked) return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="fig" style={{ fontSize: 32, margin: '4px 0' }}>{baht(d.balance)}</p>
+      <p className="muted" style={{ fontSize: 14 }}>{ownerName}ตั้งให้เห็นแค่ยอดรวมของหนี้ก้อนนี้</p>
+    </Sheet>
+  )
+
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>ของ{ownerName} {st ? 'ยอดตามบิลทุกเดือน' : 'ผ่อนเท่ากันทุกเดือน'}</p>
+
+      {waiting ? (
+        <div style={{ padding: '4px 14px 14px', borderRadius: 18, background: 'var(--c-butter)' }}>
+          <p style={{ fontSize: 14, fontWeight: 600, margin: '10px 0 2px' }}>ใส่บิลเดือนนี้</p>
+          <p className="small" style={{ margin: 0, lineHeight: 1.5 }}>ดูในแอปหรือใบแจ้งยอดของเจ้าหนี้ ไม่ต้องรู้ดอกเบี้ย</p>
+          <NumInput label="ยอดค้างทั้งหมด" value={bill.balance} onChange={(v) => setBill({ ...bill, balance: v })} />
+          <NumInput label="ยอดขั้นต่ำ" value={bill.min} onChange={(v) => setBill({ ...bill, min: v })} />
+          <NumInput label="ครบกำหนดวันที่" value={bill.day} onChange={(v) => setBill({ ...bill, day: v })} suffix="ของเดือน" />
+          <button onClick={saveBill} disabled={bill.min === ''} style={{ ...btn('var(--ink)', 'var(--white)'), width: '100%', marginTop: 12, opacity: bill.min === '' ? 0.5 : 1 }}>บันทึกบิลเดือนนี้</button>
+        </div>
+      ) : (
+        <div>
+          {st && <EditField label="ยอดขั้นต่ำตามบิล" value={d.billMin ?? minPayment(d)} onSave={(n) => actions.updateDebt(d.id, { billMin: n })} />}
+          {!st && <EditField label="ค่างวดต่อเดือน" value={d.installment ?? 0} onSave={(n) => actions.updateDebt(d.id, { installment: n })} />}
+          <EditField label={st ? 'ยอดค้างทั้งหมด' : 'เงินต้นคงเหลือ'} value={d.balance} onSave={(n) => actions.setDebtBalance(d.id, n)} />
+          {!st && <EditField label="เหลืออีก" value={d.termsLeft ?? 0} prefix="" suffix="งวด" onSave={(n) => actions.updateDebt(d.id, { termsLeft: Math.round(n) || undefined })} />}
+          <EditField label="ครบกำหนดวันที่" value={d.dueDay} prefix="" min={1} max={31} onSave={(n) => actions.updateDebt(d.id, { dueDay: Math.round(n) })} />
+        </div>
+      )}
+      <EditField label="ดอกเบี้ยต่อปี" help="ไม่บังคับ ถ้ารู้ ไซมัสจะแนะนำได้ว่าควรโปะก้อนไหนก่อน" value={d.ratePct} prefix="" suffix="%" max={100} divider={false} onSave={(n) => actions.updateDebt(d.id, { ratePct: n })} />
+
+      <div style={{ marginTop: 14 }}>
+        {paid > 0 && <p style={{ fontSize: 14, margin: '0 0 8px' }}>เดือนนี้จ่ายแล้ว <span className="fig">{baht(paid)}</span></p>}
+        {paid === 0 && !waiting && (
+          <>
+            {extra > 0 && <p className="small muted" style={{ margin: '0 0 8px' }}>ขั้นต่ำ {baht(should - extra)} บวกโปะเพิ่มตามแผน {baht(extra)}</p>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => pay(should)} style={btn('var(--accent)', 'var(--white)')}>จ่ายแล้ว {baht(Math.min(should, d.balance))}</button>
+              {st && d.balance > should && <button onClick={() => pay(d.balance)} style={{ ...btn('var(--accent-soft)', 'var(--accent)'), flex: 'none' }}>จ่ายเต็ม {baht(d.balance)}</button>}
+            </div>
+          </>
+        )}
+        {!waiting && <OtherAmount onPay={pay} label={paid > 0 ? 'จ่ายเพิ่มอีก' : 'จ่ายจำนวนอื่น'} />}
+      </div>
+      {canDelete && <ConfirmDelete what="หนี้ก้อนนี้" note="หนี้ก้อนนี้จะหายจากทั้งสองเครื่อง รายการจ่ายที่จดไว้ในรายรับจ่ายยังอยู่" onDelete={() => { actions.deleteDebt(d.id); onClose() }} />}
+    </Sheet>
+  )
+}
+
+function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: string; due: boolean; paid: number; onClose: () => void; onPaid: (name: string, amt: number, note: string) => void }) {
+  const { actions } = useStore()
+  const [friend, setFriend] = useState('')
+  const got = b.collected[month] ?? []
+  const setFriends = (friends: Bill['friends']) => actions.updateBill(b.id, { friends })
+  const resplit = () => { const sh = equalShare(b.amount, b.friends.length); setFriends(b.friends.map((f) => ({ ...f, share: sh }))) }
+  const addFriend = () => {
+    const name = friend.trim()
+    if (!name) return
+    setFriends([...b.friends, { id: uid(), name, share: equalShare(b.amount, b.friends.length + 1) }])
+    setFriend('')
+  }
+  const pay = () => {
+    actions.payBill(b.id)
+    onPaid(b.name, billPay(b), b.mode === 'collect' ? `อย่าลืมเก็บจากเพื่อน ${b.friends.length} คน ไซมัสจดไว้ให้แล้ว` : b.mode === 'payFriend' ? `โอนให้${b.payTo ?? 'เพื่อน'}เรียบร้อย` : 'บันทึกเป็นรายจ่ายให้แล้ว')
+  }
+
+  return (
+    <Sheet title={b.name} onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+        {b.kind === 'sub' ? 'ค่าสมาชิก' : 'บิลประจำ'} {b.cycle === 'year' ? `รายปี จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]}` : 'รายเดือน'}
+        {b.mode === 'collect' ? ' เราจ่ายเต็มแล้วเก็บเพื่อน' : b.mode === 'payFriend' ? ` โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : ''}
+      </p>
+      <EditField label="ราคาเต็มต่อรอบ" value={b.amount} onSave={(n) => actions.updateBill(b.id, { amount: n })} />
+      {b.mode === 'payFriend' && <EditField label={`ส่วนของเราที่โอนให้${b.payTo ?? 'เพื่อน'}`} value={b.myShare ?? 0} onSave={(n) => actions.updateBill(b.id, { myShare: n })} />}
+      <EditField label="ครบกำหนดวันที่" value={b.dueDay} prefix="" min={1} max={31} divider={b.mode === 'collect'} onSave={(n) => actions.updateBill(b.id, { dueDay: Math.round(n) })} />
+
+      {b.mode === 'collect' && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <h3 style={{ fontSize: 14, margin: 0 }}>เพื่อนที่หารด้วย</h3>
+            <span className="small muted">ส่วนของเรา {baht(billOurs(b))}</span>
+          </div>
+          <p className="small muted" style={{ margin: '2px 0 4px' }}>เปิดสวิตช์เมื่อเพื่อนคืนเงินเดือนนี้แล้ว ไซมัสจะจดเป็นรายรับให้</p>
+          {b.friends.map((f) => (
+            <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Switch on={got.includes(f.id)} onChange={(on) => actions.collectBill(b.id, f.id, on)} label={`${f.name}คืนเงินเดือนนี้แล้ว`} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <EditField label={f.name} help={got.includes(f.id) ? 'คืนแล้ว' : 'ยังไม่คืน'} value={f.share} onSave={(n) => setFriends(b.friends.map((x) => (x.id === f.id ? { ...x, share: n } : x)))} onDelete={() => setFriends(b.friends.filter((x) => x.id !== f.id))} />
+              </div>
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <input className="field" value={friend} onChange={(e) => setFriend(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFriend() }} placeholder="ชื่อเพื่อนที่หารเพิ่ม" aria-label="ชื่อเพื่อนที่หารเพิ่ม" style={{ flex: 1, minWidth: 0, background: 'var(--bg)' }} />
+            <button onClick={addFriend} disabled={!friend.trim()} style={{ ...btn('var(--ink)', 'var(--white)'), flex: 'none', opacity: friend.trim() ? 1 : 0.5 }}>เพิ่ม</button>
+          </div>
+          {b.friends.length > 0 && <button onClick={resplit} style={{ ...btn('transparent', 'var(--accent)'), flex: 'none', width: '100%', minHeight: 44, textDecoration: 'underline', textUnderlineOffset: 3 }}>หารเท่ากันใหม่ {b.friends.length + 1} คน</button>}
+        </div>
+      )}
+
+      {due && (
+        <div style={{ marginTop: 14 }}>
+          {paid > 0 ? <p style={{ fontSize: 14, margin: 0 }}>รอบนี้จ่ายแล้ว <span className="fig">{baht(paid)}</span></p>
+            : <button onClick={pay} style={{ ...btn('var(--accent)', 'var(--white)'), width: '100%' }}>{b.mode === 'payFriend' ? `โอนให้${b.payTo ?? 'เพื่อน'}แล้ว` : 'จ่ายแล้ว'} {baht(billPay(b))}</button>}
+        </div>
+      )}
+      <ConfirmDelete what="บิลนี้" note="บิลนี้จะหายจากทั้งสองเครื่อง รายการที่จดไว้ในรายรับจ่ายยังอยู่" onDelete={() => { actions.deleteBill(b.id); onClose() }} />
+    </Sheet>
   )
 }
 

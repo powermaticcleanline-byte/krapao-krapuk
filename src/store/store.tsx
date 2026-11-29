@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { computePlan, prepayOrder, splitBonus, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
+import { computePlan, prepayOrder, splitBonus, billPay, type Bill, type Category, type Debt, type Goal, type Incomes, type MonthPlan, type Rules, type Visibility, type Who } from '../logic/money'
 import { todayISO } from '../logic/dates'
 import { supabase } from './supabase'
 import { loadHousehold, newInvite, pushChanges, subscribe, type CloudCtx } from './cloud'
 
 export type TxKind = 'income' | 'expense'
-export type TxSource = 'manual' | 'debt' | 'goal' | 'bonus'
+export type TxSource = 'manual' | 'debt' | 'goal' | 'bonus' | 'recurring'
 
 export interface Tx {
   id: string
@@ -29,6 +29,7 @@ export interface AppState {
   actingAs: Who
   incomes: Incomes
   debts: Debt[]
+  bills: Bill[]
   goals: Goal[]
   categories: Category[]
   txs: Tx[]
@@ -77,6 +78,11 @@ function sample(): AppState {
       { id: 'car', name: 'ผ่อนรถ', kind: 'hirePurchase', owner: 'partner', original: 411500, balance: 214000, ratePct: 2.79, installment: 7450, termsLeft: 29, dueDay: 10, visibility: 'all' },
       { id: 'home', name: 'ผ่อนบ้าน', kind: 'installment', owner: 'both', original: 1256000, balance: 980000, ratePct: 3.9, installment: 8900, dueDay: 1, visibility: 'all' }
     ],
+    bills: [
+      { id: 'net', name: 'เน็ตบ้าน', kind: 'fixed', amount: 599, cycle: 'month', dueDay: 20, owner: 'both', mode: 'solo', friends: [], collected: {} },
+      { id: 'nf', name: 'Netflix', kind: 'sub', amount: 419, cycle: 'month', dueDay: 8, owner: 'me', mode: 'collect', friends: [{ id: 'f1', name: 'เก่ง', share: 104 }, { id: 'f2', name: 'มิว', share: 104 }, { id: 'f3', name: 'บีม', share: 104 }], collected: {} },
+      { id: 'yt', name: 'YouTube Premium', kind: 'sub', amount: 299, cycle: 'month', dueDay: 12, owner: 'partner', mode: 'payFriend', friends: [], payTo: 'พี่ต้น', myShare: 60, collected: {} }
+    ],
     goals: [
       { id: 'em', name: 'เงินฉุกเฉิน', target: 65100, saved: 8000, monthly: 3000, who: 'both', emergency: true, owner: 'me' },
       { id: 'trip', name: 'ทริปของเรา', target: 40000, saved: 6500, monthly: 2000, who: 'both', owner: 'me' },
@@ -104,13 +110,13 @@ function sample(): AppState {
 
 export function empty(): AppState {
   const s = sample()
-  return { ...s, debts: [], goals: [{ id: 'em', name: 'เงินฉุกเฉิน', target: 0, saved: 0, monthly: 0, who: 'both', emergency: true, owner: 'me' }], txs: [], days: {}, incomes: { me: 0, partner: 0 } }
+  return { ...s, debts: [], bills: [], goals: [{ id: 'em', name: 'เงินฉุกเฉิน', target: 0, saved: 0, monthly: 0, who: 'both', emergency: true, owner: 'me' }], txs: [], days: {}, incomes: { me: 0, partner: 0 } }
 }
 
 function load(): AppState {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) { const s = JSON.parse(raw); if (s.version === 1) return s }
+    if (raw) { const s = JSON.parse(raw); if (s.version === 1) return { ...s, bills: s.bills ?? [] } }
   } catch { /* storage blocked: start fresh */ }
   return sample()
 }
@@ -270,6 +276,33 @@ function useAppStore(cloud?: CloudCtx) {
         update((st) => ({ ...st, debts: st.debts.filter((x) => x.id !== id), snapshots: st.snapshots.filter((x) => x.debtId !== id) }))
         if (d) say(`ลบ${d.name}แล้ว`)
       },
+      addBill: (b: Omit<Bill, 'id'>) => { update((st) => ({ ...st, bills: [...st.bills, { ...b, id: uid() }] })); say(`เพิ่ม${b.name}แล้ว`) },
+      updateBill: (id: string, patch: Partial<Bill>) => update((st) => ({ ...st, bills: st.bills.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
+      deleteBill: (id: string) => {
+        const b = s.bills.find((x) => x.id === id)
+        update((st) => ({ ...st, bills: st.bills.filter((x) => x.id !== id) }))
+        if (b) say(`ลบ${b.name}แล้ว`)
+      },
+      payBill: (id: string) => update((st) => {
+        const b = st.bills.find((x) => x.id === id)
+        if (!b || billPay(b) <= 0) return st
+        const note = b.mode === 'payFriend' ? `${b.name} โอนให้${b.payTo ?? 'เพื่อน'}` : b.name
+        return withTx(st, { kind: 'expense', cat: b.kind === 'sub' ? 'ค่าสมาชิก' : 'บิลประจำ', amount: billPay(b), who: st.actingAs, note, source: 'recurring', refId: id, date: todayISO() })
+      }),
+      // เพื่อนคืนเงินค่าสมาชิก: ติ๊กแล้วจดเป็นรายรับ เอาติ๊กออกก็ลบรายรับนั้น
+      collectBill: (id: string, friendId: string, on: boolean) => update((st) => {
+        const b = st.bills.find((x) => x.id === id)
+        const f = b?.friends.find((x) => x.id === friendId)
+        if (!b || !f) return st
+        const m = todayISO().slice(0, 7)
+        const got = b.collected[m] ?? []
+        const collected = { ...b.collected, [m]: on ? [...new Set([...got, friendId])] : got.filter((x) => x !== friendId) }
+        const next = { ...st, bills: st.bills.map((x) => (x.id === id ? { ...x, collected } : x)) }
+        const note = `${b.name} ส่วนของ${f.name}`
+        if (on) return f.share > 0 ? withTx(next, { kind: 'income', cat: 'อื่นๆ', amount: f.share, who: st.actingAs, note, source: 'recurring', refId: id, date: todayISO() }) : next
+        const tx = next.txs.find((t) => t.source === 'recurring' && t.refId === id && t.kind === 'income' && t.note === note && t.date.startsWith(m))
+        return tx ? { ...next, txs: next.txs.filter((t) => t.id !== tx.id) } : next
+      }),
       updateDebt: (id: string, patch: Partial<Debt>) => update((st) => ({ ...st, debts: st.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
       deposit: (goalId: string, amount: number) => update((st) => {
         const g = st.goals.find((x) => x.id === goalId)
