@@ -79,7 +79,7 @@ function sample(): AppState {
       { id: 'home', name: 'ผ่อนบ้าน', kind: 'installment', owner: 'both', original: 1256000, balance: 980000, ratePct: 3.9, installment: 8900, dueDay: 1, visibility: 'all' }
     ],
     bills: [
-      { id: 'net', name: 'เน็ตบ้าน', kind: 'fixed', amount: 599, cycle: 'month', dueDay: 20, owner: 'both', mode: 'solo', friends: [], collected: {} },
+      { id: 'net', name: 'เน็ตบ้าน NT', kind: 'fixed', amount: 599, cycle: 'month', dueDay: 20, owner: 'both', mode: 'solo', friends: [], collected: {} },
       { id: 'nf', name: 'Netflix', kind: 'sub', amount: 419, cycle: 'month', dueDay: 8, owner: 'me', mode: 'collect', friends: [{ id: 'f1', name: 'เก่ง', share: 104 }, { id: 'f2', name: 'มิว', share: 104 }, { id: 'f3', name: 'บีม', share: 104 }], collected: {} },
       { id: 'yt', name: 'YouTube Premium', kind: 'sub', amount: 299, cycle: 'month', dueDay: 12, owner: 'partner', mode: 'payFriend', friends: [], payTo: 'พี่ต้น', myShare: 60, collected: {} }
     ],

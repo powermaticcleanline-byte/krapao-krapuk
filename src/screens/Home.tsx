@@ -23,8 +23,9 @@ const DEBT_TINT: Record<Debt['kind'], string> = { card: 'var(--c-sky)', revolvin
 const DEBT_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.card, installment: ICON.bag, hirePurchase: ICON.car }
 
 // ป้ายบริการ: วาดเองแล้ววางไว้ที่ public/brands/<ชื่อ>.png ชื่อบิลที่มีคำเหล่านี้จะใช้รูปนั้น
-const BRANDS: [RegExp, string][] = [[/netflix/i, 'netflix'], [/youtube/i, 'youtube'], [/spotify/i, 'spotify'], [/disney/i, 'disney'], [/prime|amazon/i, 'prime'], [/max\b|hbo/i, 'max'], [/viu/i, 'viu'], [/wetv/i, 'wetv'], [/iqiyi/i, 'iqiyi'], [/apple|icloud/i, 'apple'], [/google|gemini/i, 'google'], [/chatgpt|openai/i, 'chatgpt'], [/claude/i, 'claude'], [/line/i, 'line'], [/true/i, 'true'], [/ais/i, 'ais'], [/3bb/i, '3bb'], [/dtac/i, 'dtac']]
+const BRANDS: [RegExp, string][] = [[/netflix/i, 'netflix'], [/youtube/i, 'youtube'], [/spotify/i, 'spotify'], [/disney/i, 'disney'], [/prime|amazon/i, 'prime'], [/max\b|hbo/i, 'max'], [/viu/i, 'viu'], [/wetv/i, 'wetv'], [/iqiyi/i, 'iqiyi'], [/apple|icloud/i, 'apple'], [/google|gemini/i, 'google'], [/chatgpt|openai/i, 'chatgpt'], [/claude/i, 'claude'], [/line/i, 'line'], [/true/i, 'true'], [/\bais\b/i, 'ais'], [/3bb/i, '3bb'], [/dtac/i, 'dtac'], [/\bnt\b|ทีโอที|tot/i, 'nt']]
 const brandOf = (name: string) => BRANDS.find(([re]) => re.test(name))?.[1]
+const brandSrc = (slug: string) => `${import.meta.env.BASE_URL}brands/${slug}.png`
 
 type State = 'wait' | 'due' | 'paid'
 interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; brand?: string; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
@@ -66,7 +67,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
       const paid = paidSum('recurring', b.id)
       const days = daysLeft(b.dueDay)
       const how = b.mode === 'collect' ? `หาร ${b.friends.length + 1} คน ส่วนเรา ${baht(billOurs(b))}` : b.mode === 'payFriend' ? `โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : b.cycle === 'year' ? 'รายปี' : ''
-      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : [whenText(b.dueDay, days), how].filter(Boolean).join(' ')
+      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : [brandOf(b.name) ? `วันที่ ${b.dueDay}` : '', whenText(b.dueDay, days), how].filter(Boolean).join(' ')
       out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, brand: brandOf(b.name), amount: paid || billPay(b), day: b.dueDay, days, state: paid ? 'paid' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
     }
     return out
@@ -156,7 +157,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             <Group title="รอเก็บเงินเพื่อน">
               {collect.map(({ b, owe, sum }) => (
                 <Row key={'c' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
-                  item={{ key: 'c' + b.id, kind: 'bill', id: b.id, name: `เก็บค่า ${b.name}`, amount: sum, day: 0, days: 0, state: 'due', tint: 'var(--pig)', icon: ICON.users, note: `ยังไม่ได้จาก ${owe.map((f) => f.name).join(' ')}` }} />
+                  item={{ key: 'c' + b.id, kind: 'bill', id: b.id, brand: brandOf(b.name), name: `เก็บค่า ${b.name}`, amount: sum, day: 0, days: 0, state: 'due', tint: 'var(--pig)', icon: ICON.users, note: `ยังไม่ได้จาก ${owe.map((f) => f.name).join(' ')}` }} />
               ))}
             </Group>
           )}
@@ -173,7 +174,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             <Group title="รายปี ยังไม่ถึงรอบ">
               {laterBills.map((b) => (
                 <Row key={'l' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
-                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
+                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, brand: brandOf(b.name), name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
               ))}
             </Group>
           )}
@@ -226,20 +227,28 @@ function DateTag({ i }: { i: Item }) {
   )
 }
 
-function Brand({ slug, fallback }: { slug?: string; fallback: string }) {
-  const [bad, setBad] = useState(false)
-  if (!slug || bad) return <Icon d={fallback} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />
-  return <img src={`${import.meta.env.BASE_URL}brands/${slug}.png`} alt="" width={22} height={22} onError={() => setBad(true)} style={{ flex: 'none', width: 22, height: 22, objectFit: 'contain' }} />
+function Sticker({ i, onMissing }: { i: Item; onMissing: () => void }) {
+  const late = i.state === 'due' && i.days < 0
+  return (
+    <span style={{ position: 'relative', width: 56, height: 56, flex: 'none', marginLeft: -3, opacity: i.state === 'paid' ? 0.55 : 1 }}>
+      <img src={brandSrc(i.brand!)} alt="" width={56} height={56} onError={onMissing} style={{ width: 56, height: 56, objectFit: 'contain' }} />
+      <span aria-hidden="true" style={{ position: 'absolute', left: -2, bottom: -2, minWidth: 22, height: 22, padding: '0 5px', borderRadius: 11, background: i.day === 0 ? 'var(--pig)' : late ? 'var(--tomato)' : i.state === 'paid' ? 'var(--accent)' : 'var(--surface)', color: late || i.state === 'paid' ? 'var(--white)' : 'var(--ink)', boxShadow: '0 0 0 2px var(--bg)', fontFamily: 'var(--display)', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {i.state === 'paid' ? <Icon d={ICON.check} size={12} width={3} /> : i.day > 0 ? i.day : <Icon d={ICON.users} size={12} width={2.4} />}
+      </span>
+    </span>
+  )
 }
 
-function Row({ item: i, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
+function Row({ item: it, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
+  const [missing, setMissing] = useState(false)
+  const i = missing ? { ...it, brand: undefined } : it
   const late = i.state === 'due' && i.days < 0
   return (
     <button className="bill-row" onClick={onClick}>
-      <DateTag i={i} />
+      {i.brand ? <Sticker i={i} onMissing={() => setMissing(true)} /> : <DateTag i={i} />}
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
-          <Brand slug={i.brand} fallback={i.icon} />
+          {!i.brand && <Icon d={i.icon} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />}
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
         </span>
         <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45, marginTop: 1 }}>{i.note}</span>
@@ -417,6 +426,7 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
 
   return (
     <Sheet title={b.name} onClose={onClose}>
+      {brandOf(b.name) && <BigSticker slug={brandOf(b.name)!} />}
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
         {b.kind === 'sub' ? 'ค่าสมาชิก' : 'บิลประจำ'} {b.cycle === 'year' ? `รายปี จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]}` : 'รายเดือน'}
         {b.mode === 'collect' ? ' เราจ่ายเต็มแล้วเก็บเพื่อน' : b.mode === 'payFriend' ? ` โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : ''}
@@ -457,6 +467,12 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
       <ConfirmDelete what="บิลนี้" note="บิลนี้จะหายจากทั้งสองเครื่อง รายการที่จดไว้ในรายรับจ่ายยังอยู่" onDelete={() => { actions.deleteBill(b.id); onClose() }} />
     </Sheet>
   )
+}
+
+function BigSticker({ slug }: { slug: string }) {
+  const [bad, setBad] = useState(false)
+  if (bad) return null
+  return <img className="cheer" src={brandSrc(slug)} alt="" width={132} height={132} onError={() => setBad(true)} style={{ display: 'block', margin: '-6px auto 4px', width: 132, height: 132, objectFit: 'contain' }} />
 }
 
 export function Avatar({ ch, bg, style, size = 34 }: { ch: string; bg: string; style?: CSSProperties; size?: number }) {
