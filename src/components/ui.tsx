@@ -140,13 +140,16 @@ export function EditField({ label, help, value, prefix = '฿', suffix = '', onS
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const closeBtn = useRef<HTMLButtonElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  // โฟกัสปุ่มปิดครั้งเดียวตอนเปิด ไม่ใช่ทุกครั้งที่หน้าจออัปเดต (เดิมทำให้เลื่อนกลับขึ้นบนสุด)
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
-    closeBtn.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    closeBtn.current?.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
     window.addEventListener('keydown', onKey)
-    return () => { window.removeEventListener('keydown', onKey); prev?.focus?.() }
-  }, [onClose])
+    return () => { window.removeEventListener('keydown', onKey); prev?.focus?.({ preventScroll: true }) }
+  }, [])
   return (
     <>
       <div className="sheet-scrim" onClick={onClose} aria-hidden="true" />
