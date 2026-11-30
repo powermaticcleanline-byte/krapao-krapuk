@@ -128,6 +128,7 @@ export default function Me({ go }: { go: (r: Route) => void }) {
           </div>
         </div>
       )}
+      <p className="small muted" style={{ textAlign: 'center', margin: '24px 0 8px' }}>เวอร์ชัน {__BUILD__}</p>
     </div>
   )
 }

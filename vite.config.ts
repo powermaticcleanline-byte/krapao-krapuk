@@ -2,8 +2,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const sha = (process.env.GITHUB_SHA ?? 'local').slice(0, 7)
+const stamp = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')
+
 export default defineConfig({
   base: '/krapao-krapuk/',
+  define: { __BUILD__: JSON.stringify(`${stamp} (${sha})`) },
   plugins: [
     react(),
     VitePWA({
