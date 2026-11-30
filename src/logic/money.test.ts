@@ -117,3 +117,10 @@ describe('บิลประจำและหนี้ตามบิล', () =
     expect(withBill.budget - base.budget).toBe(107)
   })
 })
+
+import { billMonthFor } from './dates'
+describe('บิลครบเดือนไหน', () => {
+  it('ใส่บิลวันที่ 30 พ.ย. ครบวันที่ 2 = บิลของ ธ.ค.', () => expect(billMonthFor(2, new Date(2026, 10, 30))).toBe('2026-12'))
+  it('ครบวันที่ 31 ในเดือนที่มี 30 วัน ยังเป็นเดือนนี้', () => expect(billMonthFor(31, new Date(2026, 10, 30))).toBe('2026-11'))
+  it('ข้ามปี', () => expect(billMonthFor(5, new Date(2026, 11, 20))).toBe('2027-01'))
+})

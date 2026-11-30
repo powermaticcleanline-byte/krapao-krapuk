@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { baht, useStore } from '../store/store'
 import { minPayment, monthlyInterest, simulatePayoff, solveAnnualRate, type DebtKind, type Owner } from '../logic/money'
+import { billMonthFor } from '../logic/dates'
 import { Header, Switch } from '../components/ui'
 import type { Route } from '../components/nav'
 
@@ -18,7 +19,7 @@ export default function AddDebt({ go }: { go: (r: Route) => void }) {
   const num = (k: string) => Math.max(0, Number(f[k]) || 0)
   const rev = kind === 'card' || kind === 'revolving'
   const rate = kind === 'installment' && guess ? solveAnnualRate(num('balance'), num('installment'), num('terms')) : num('rate')
-  const draft = { id: 'x', name: name || 'หนี้ใหม่', kind, owner, original: num('balance'), balance: num('balance'), ratePct: rate, billMin: rev ? num('min') : undefined, billMonth: rev ? `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}` : undefined, installment: rev ? undefined : num('installment'), termsLeft: num('terms') || undefined, dueDay: Math.min(31, Math.max(1, num('due') || 1)), visibility: 'all' as const }
+  const draft = { id: 'x', name: name || 'หนี้ใหม่', kind, owner, original: num('balance'), balance: num('balance'), ratePct: rate, billMin: rev ? num('min') : undefined, billMonth: rev ? billMonthFor(Math.min(31, Math.max(1, num('due') || 1))) : undefined, installment: rev ? undefined : num('installment'), termsLeft: num('terms') || undefined, dueDay: Math.min(31, Math.max(1, num('due') || 1)), visibility: 'all' as const }
   const sim = simulatePayoff([draft], 0, 'avalanche')
   const months = sim.months
   const field = (k: string, label: string, help?: string, suffix = '฿') => (

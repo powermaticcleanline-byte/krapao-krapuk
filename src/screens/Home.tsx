@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { baht, useStore } from '../store/store'
 import { billDueIn, billOurs, billPay, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
-import { MONTHS_LONG, MONTHS_SHORT } from '../logic/dates'
+import { MONTHS_LONG, MONTHS_SHORT, billMonthFor } from '../logic/dates'
 import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
 import { billsReady } from '../store/cloud'
@@ -368,7 +368,7 @@ function DebtSheet({ d, title, masked, canDelete, ownerName, month, paid, should
   const saveBill = () => {
     const balance = Number(bill.balance), min = Number(bill.min), day = Math.round(Number(bill.day))
     if (!(balance >= 0) || !(min >= 0) || bill.min === '' || !(day >= 1 && day <= 31)) return
-    actions.updateDebt(d.id, { billMin: min, billMonth: month, dueDay: day })
+    actions.updateDebt(d.id, { billMin: min, billMonth: billMonthFor(day), dueDay: day })
     if (balance !== d.balance) actions.setDebtBalance(d.id, balance)
     actions.say(`ใส่บิล${d.name}เดือนนี้แล้ว`)
   }

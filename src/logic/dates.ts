@@ -57,3 +57,10 @@ export function coupleStreak(days: Record<string, { me?: boolean; partner?: bool
   while (both(iso(d))) { n++; d.setDate(d.getDate() - 1) }
   return n
 }
+
+/** บิลที่ใส่วันนี้ ครบกำหนดเดือนไหน: ถ้าวันครบกำหนดของเดือนนี้ผ่านไปแล้ว แปลว่าบิลนี้ครบเดือนหน้า */
+export function billMonthFor(dueDay: number, now = new Date()): string {
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const d = Math.min(dueDay, last) >= now.getDate() ? now : new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
