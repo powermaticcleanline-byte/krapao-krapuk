@@ -107,7 +107,14 @@ export interface Rules {
   split: SplitRule
   customTransfer: { me: number; partner: number }
   emergencyBoost: boolean // เงินฉุกเฉินแย่งเงินโปะครึ่งหนึ่ง จนกว่าจะถึง 1 เดือนของงบบ้าน
+  // หน้าแผนปลดหนี้
+  living?: number // กินอยู่ต่อเดือน รวมค่าน้ำไฟ
+  deductions?: number // หักประกันสังคม ภาษี รวมสองคนต่อเดือน
+  emergencyTarget?: number // เงินฉุกเฉินที่กันไว้ก่อนเริ่มโปะ
+  windfalls?: Windfall[] // เงินพิเศษที่รู้ล่วงหน้า เช่น โบนัส
 }
+
+export interface Windfall { id: string; month: string; amount: number; save: number; note: string }
 
 export interface Incomes { me: number; partner: number }
 
@@ -294,4 +301,98 @@ export function monthsToGoal(g: Goal): number | null {
   if (left <= 0) return 0
   if (g.monthly <= 0) return null
   return Math.ceil(left / g.monthly)
+}
+
+
+// ---------- แผนปลดหนี้รายเดือน ----------
+
+/** รอบเงินเดือน: เงินเดือนออกปลายเดือน (ตั้งแต่วันที่ 25) จ่ายบิลของเดือนถัดไป */
+export function cycleOf(date: Date): string {
+  const d = date.getDate() >= 25 ? new Date(date.getFullYear(), date.getMonth() + 1, 1) : date
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+/** ช่วงวันของรอบ YYYY-MM: 25 ของเดือนก่อน ถึง 24 ของเดือนนั้น */
+export function cycleRange(ym: string): [string, string] {
+  const [y, m] = ym.split('-').map(Number)
+  const from = new Date(y, m - 2, 25), to = new Date(y, m - 1, 24)
+  const f = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return [f(from), f(to)]
+}
+
+export interface ProjMonth {
+  month: string // YYYY-MM
+  income: number
+  fixed: number // บิลประจำส่วนของเรา
+  living: number
+  mins: number // จ่ายหนี้ตามงวดและขั้นต่ำ
+  extra: number // โปะเพิ่ม
+  saved: number // เข้าเงินฉุกเฉินเดือนนี้
+  fund: number // เงินฉุกเฉินสะสม
+  short: number // เงินไม่พอ ขาดเท่าไหร่
+  balance: number // หนี้คงเหลือสิ้นเดือน
+  closed: string[] // ชื่อหนี้ที่ปิดได้เดือนนี้
+  pays: { id: string; name: string; amount: number }[]
+}
+export interface Projection { months: ProjMonth[]; interest: number; done: boolean }
+
+export function projectPlan(o: {
+  debts: Debt[]; bills: Bill[]; income: number; living: number; emergencyTarget: number; emergencySaved: number
+  windfalls: Windfall[]; method: PayoffMethod; start: string; paidDebts: Set<string>; paidBills: Set<string>; maxMonths?: number
+}): Projection {
+  const ds = o.debts.filter(isOpen).map((d) => ({ ...d }))
+  const months: ProjMonth[] = []
+  let interest = 0, fund = o.emergencySaved
+  let ym = o.start
+  for (let i = 0; i < (o.maxMonths ?? 120) && ds.some((d) => d.balance > 0.5); i++) {
+    const monthNo = Number(ym.slice(5))
+    const wf = o.windfalls.filter((w) => w.month === ym)
+    const income = o.income + wf.reduce((a, w) => a + w.amount, 0)
+    const fixed = o.bills.filter((b) => billDueIn(b, monthNo) && !(i === 0 && o.paidBills.has(b.id))).reduce((a, b) => a + billOurs(b), 0)
+    const pays = new Map<string, number>()
+    let mins = 0
+    for (const d of ds) {
+      if (d.balance <= 0.5) continue
+      if (i === 0 && o.paidDebts.has(d.id)) continue
+      const it = monthlyInterest(d)
+      interest += it
+      d.balance += it
+      const p = Math.min(d.balance, minPayment(d) || d.balance)
+      d.balance -= p
+      mins += p
+      pays.set(d.id, p)
+    }
+    let cash = income - fixed - o.living - mins
+    const short = cash < 0 ? -cash : 0
+    let saved = 0
+    if (cash > 0) {
+      const fromWf = Math.min(cash, wf.reduce((a, w) => a + w.save, 0))
+      saved += fromWf
+      cash -= fromWf
+      const need = Math.max(0, o.emergencyTarget - (fund + saved))
+      const put = Math.min(cash, need)
+      saved += put
+      cash -= put
+    }
+    fund += saved
+    let extra = 0
+    for (const d of prepayOrder(ds.filter((x) => x.balance > 0.5), o.method)) {
+      if (cash <= 0) break
+      const x = Math.min(cash, d.balance)
+      d.balance -= x
+      cash -= x
+      extra += x
+      pays.set(d.id, (pays.get(d.id) ?? 0) + x)
+    }
+    if (cash > 0) { fund += cash; saved += cash }
+    const closed: string[] = []
+    for (const d of ds) if (d.balance <= 0.5 && d.balance !== -1) { if (pays.has(d.id)) closed.push(d.name); d.balance = -1 }
+    for (const d of ds) if (d.balance === -1) d.balance = 0
+    months.push({
+      month: ym, income: round(income), fixed: round(fixed), living: o.living, mins: round(mins), extra: round(extra), saved: round(saved), fund: round(fund), short: round(short),
+      balance: round(ds.reduce((a, d) => a + Math.max(0, d.balance), 0)), closed,
+      pays: ds.filter((d) => pays.has(d.id)).map((d) => ({ id: d.id, name: d.name, amount: round(pays.get(d.id)!) }))
+    })
+    ym = addMonths(ym, 1)
+  }
+  return { months, interest: round(interest), done: !ds.some((d) => d.balance > 0.5) }
 }

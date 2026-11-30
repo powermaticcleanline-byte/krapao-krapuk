@@ -40,6 +40,7 @@ export default function Me({ go }: { go: (r: Route) => void }) {
         <Row icon={ICON.wallet} tint="var(--c-butter)" title="งบรายเดือน" value={baht(plan.budget)} onClick={() => setPanel('budget')} />
         <Row icon={ICON.plan} tint="var(--accent-soft)" title="แผนแบ่งเงิน" value={`เก็บก่อน แล้วโปะ ${s.rules.prepayPct}%`} onClick={() => setPanel('plan')} />
         <Row icon={ICON.card} tint="var(--c-sky)" title="หนี้ทั้งหมด" value={`${s.debts.filter((d) => d.balance > 0).length} ก้อน`} onClick={() => go('home')} />
+        <Row icon={ICON.star} tint="var(--c-mint)" title="แผนปลดหนี้ทีละเดือน" value="ดูว่าหมดเมื่อไหร่" onClick={() => go('plan')} />
         <Row icon={ICON.jar} tint="var(--c-lilac)" title="กระปุกเงินเก็บ" value={`${s.goals.length} กระปุก`} onClick={() => go('save')} />
         <Row icon={ICON.star} tint="var(--c-rose)" title="สูตรแบ่งเงินพิเศษ" value={s.bonusMix.join(' / ')} onClick={() => go('bonus')} />
       </Group>

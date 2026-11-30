@@ -158,6 +158,9 @@ export default function Home({ go }: { go: (r: Route) => void }) {
           <button onClick={() => go('journey')} style={{ display: 'block', marginTop: 6, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
             หนี้ทั้งหมด {hide ? '•••' : baht(debtTotal)} ปลดแล้ว {Math.round(freed * 100)}%
           </button>
+          <button onClick={() => go('plan')} style={{ display: 'block', border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            ดูแผนปลดหนี้ทีละเดือน
+          </button>
         </div>
         <button onClick={() => { setTip((t) => t + 1); setDone(null); setJump((j) => j + 1) }} aria-label="จิ้มน้องไซมัส" style={{ position: 'absolute', right: -6, bottom: 0, width: 150, height: 196, border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
           <img key={jump} className="mascot jump" src={SEAMUS[mood]} alt="" width={150} height={196} style={{ width: 150, height: 196, objectFit: 'contain', objectPosition: '50% 100%' }} />

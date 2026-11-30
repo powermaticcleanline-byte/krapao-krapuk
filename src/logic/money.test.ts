@@ -124,3 +124,24 @@ describe('บิลครบเดือนไหน', () => {
   it('ครบวันที่ 31 ในเดือนที่มี 30 วัน ยังเป็นเดือนนี้', () => expect(billMonthFor(31, new Date(2026, 10, 30))).toBe('2026-11'))
   it('ข้ามปี', () => expect(billMonthFor(5, new Date(2026, 11, 20))).toBe('2027-01'))
 })
+
+import { projectPlan, cycleOf, cycleRange } from './money'
+describe('แผนปลดหนี้รายเดือน', () => {
+  const debt = (id: string, balance: number, rate: number, inst: number) => ({ id, name: id, kind: 'installment' as const, owner: 'both' as const, original: balance, balance, ratePct: rate, installment: inst, dueDay: 1, visibility: 'all' as const })
+  it('โปะก้อนดอกแพงก่อน กันเงินฉุกเฉินก่อน และปิดหมดได้', () => {
+    const p = projectPlan({ debts: [debt('a', 3000, 33, 300), debt('b', 6000, 0, 500)], bills: [], income: 10000, living: 7000, emergencyTarget: 1000, emergencySaved: 0, windfalls: [], method: 'avalanche', start: '2027-01', paidDebts: new Set(), paidBills: new Set() })
+    expect(p.done).toBe(true)
+    expect(p.months[0].saved).toBe(1000)
+    expect(p.months[0].pays.find((x) => x.id === 'a')!.amount).toBeGreaterThan(300)
+    expect(p.months.at(-1)!.balance).toBe(0)
+  })
+  it('เงินไม่พอจ่ายขั้นต่ำ บอกว่าขาดเท่าไหร่', () => {
+    const p = projectPlan({ debts: [debt('a', 3000, 0, 1000)], bills: [], income: 1500, living: 1000, emergencyTarget: 0, emergencySaved: 0, windfalls: [], method: 'avalanche', start: '2027-01', paidDebts: new Set(), paidBills: new Set() })
+    expect(p.months[0].short).toBe(500)
+  })
+  it('รอบเงินเดือน', () => {
+    expect(cycleOf(new Date(2026, 10, 30))).toBe('2026-12')
+    expect(cycleOf(new Date(2026, 11, 10))).toBe('2026-12')
+    expect(cycleRange('2026-12')).toEqual(['2026-11-25', '2026-12-24'])
+  })
+})

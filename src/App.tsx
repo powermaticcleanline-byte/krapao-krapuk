@@ -13,9 +13,10 @@ import Journey from './screens/Journey'
 import Bonus from './screens/Bonus'
 import AddDebt from './screens/AddDebt'
 import AddBill from './screens/AddBill'
+import Plan from './screens/Plan'
 import Couple from './screens/Couple'
 
-const ROUTES: Route[] = ['home', 'ledger', 'save', 'me', 'journey', 'bonus', 'add-debt', 'add-bill', 'couple']
+const ROUTES: Route[] = ['home', 'ledger', 'save', 'me', 'journey', 'bonus', 'add-debt', 'add-bill', 'couple', 'plan']
 const fromHash = (): Route => { const h = location.hash.replace('#', '').split('=')[0] as Route; return ROUTES.includes(h) ? h : 'home' }
 
 function Shell() {
@@ -26,7 +27,7 @@ function Shell() {
   const go = useCallback((r: Route) => { location.hash = r; setRoute(r); window.scrollTo({ top: 0 }) }, [])
   const screen = {
     home: <Home go={go} />, ledger: <Ledger />, save: <Save />, me: <Me go={go} />,
-    journey: <Journey go={go} />, bonus: <Bonus go={go} />, 'add-debt': <AddDebt go={go} />, 'add-bill': <AddBill go={go} />, couple: <Couple go={go} />
+    journey: <Journey go={go} />, bonus: <Bonus go={go} />, 'add-debt': <AddDebt go={go} />, 'add-bill': <AddBill go={go} />, plan: <Plan go={go} />, couple: <Couple go={go} />
   }[route]
   if (!ready) return <div className="app"><div className="screen"><p className="muted" style={{ textAlign: 'center', marginTop: '40vh' }}>กำลังโหลดกระเป๋าของเรา…</p></div><ToastView /></div>
   return (

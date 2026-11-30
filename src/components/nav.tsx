@@ -3,7 +3,7 @@ import { Icon, ICON, Sheet } from './ui'
 import { EXPENSE_CATS, useStore } from '../store/store'
 import type { TxKind } from '../store/store'
 
-export type Route = 'home' | 'ledger' | 'save' | 'me' | 'journey' | 'bonus' | 'add-debt' | 'add-bill' | 'couple'
+export type Route = 'home' | 'ledger' | 'save' | 'me' | 'journey' | 'bonus' | 'add-debt' | 'add-bill' | 'couple' | 'plan'
 export const TAB_ROUTES: Route[] = ['home', 'ledger', 'save', 'me']
 
 const TABS: [Route, string, string][] = [['home', 'เดือนนี้', ICON.wallet], ['ledger', 'รายรับจ่าย', ICON.ledger], ['save', 'เงินเก็บ', ICON.jar], ['me', 'บ้านเรา', ICON.home]]
