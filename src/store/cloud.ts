@@ -38,6 +38,7 @@ const debtFrom = (c: CloudCtx, r: any): Debt => ({
 
 // ตารางบิลประจำมาทีหลัง ถ้ายังไม่ได้รัน fix-02-bills.sql แอปยังใช้ได้ แค่ยังไม่มีบิลประจำ
 export let billsReady = true
+export let billsError = ''
 const billRow = (c: CloudCtx, b: Bill) => ({
   id: b.id, household_id: c.householdId, owner_id: toUid(c, b.owner), kind: b.kind, name: b.name, amount: b.amount, cycle: b.cycle,
   due_day: b.dueDay, due_month: b.dueMonth ?? null, mode: b.mode, friends: b.friends, pay_to: b.payTo ?? null, my_share: b.myShare ?? null, collected: b.collected
@@ -86,6 +87,7 @@ export async function loadHousehold(c: CloudCtx, base: AppState): Promise<{ stat
   for (const r of [hh, mem, debts, goals, txs, cats, days, snaps, inv]) if (r.error) throw r.error
   const bills = await s.from('bills').select('*').eq('household_id', h).order('created_at')
   billsReady = !bills.error
+  billsError = bills.error ? `${bills.error.code ?? ''} ${bills.error.message}` : ''
 
   const meRow = mem.data!.find((m: any) => m.user_id === c.myId)
   const pRow = mem.data!.find((m: any) => m.user_id !== c.myId)

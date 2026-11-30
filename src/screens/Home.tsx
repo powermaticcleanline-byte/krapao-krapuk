@@ -4,6 +4,9 @@ import { billDueIn, billOurs, billPay, equalShare, friendPaid, isOpen, minPaymen
 import { MONTHS_LONG, MONTHS_SHORT } from '../logic/dates'
 import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
+import { billsReady } from '../store/cloud'
+import { cloudEnabled } from '../store/supabase'
+import { SetupNotice } from './AddBill'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const today = () => new Date()
@@ -148,6 +151,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </button>
       </div>
 
+      {cloudEnabled && !billsReady && <SetupNotice />}
       {todo.length + paid.length > 0 && <MonthLine items={items.filter((i) => i.state !== 'next')} />}
 
       {items.length === 0 && collect.length === 0 ? (

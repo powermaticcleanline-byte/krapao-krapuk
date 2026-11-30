@@ -3,6 +3,8 @@ import { baht, useStore } from '../store/store'
 import { equalShare, type Bill, type BillMode, type Owner } from '../logic/money'
 import { MONTHS_LONG } from '../logic/dates'
 import { EditField, Header, Seg } from '../components/ui'
+import { billsError, billsReady } from '../store/cloud'
+import { cloudEnabled } from '../store/supabase'
 import type { Route } from '../components/nav'
 
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10))
@@ -32,7 +34,9 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
   const ours = amt - friends.reduce((a, f) => a + shareOf(f), 0)
   const addFriend = () => { const n = friend.trim(); if (n) { setFriends([...friends, { name: n, share: null }]); setFriend('') } }
 
+  const blocked = cloudEnabled && !billsReady
   const save = () => {
+    if (blocked) return
     const d = Math.round(Number(day))
     if (!name.trim()) return setErr('ตั้งชื่อบิลก่อน เช่น Netflix หรือ เน็ตบ้าน')
     if (amt <= 0) return setErr('ใส่ราคาเต็มต่อรอบ')
@@ -59,6 +63,7 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
   return (
     <div className="screen">
       <Header back={() => go('home')} title="เพิ่มบิลประจำ" />
+      {blocked && <SetupNotice />}
       <div style={{ marginTop: 12 }}>
         <Seg label="บิลแบบไหน" value={kind} onChange={(k) => { setKind(k); if (k === 'fixed') setMode('solo') }} options={[['sub', 'ค่าสมาชิก สตรีมมิ่ง'], ['fixed', 'บิลคงที่ เน็ต โทรศัพท์']]} />
       </div>
@@ -111,7 +116,17 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
       )}
 
       {err && <div role="alert" style={{ color: 'var(--tomato)', fontSize: 13, marginTop: 12 }}>{err}</div>}
-      <button className="btn" onClick={save} style={{ marginTop: 16 }}>บันทึกบิลนี้</button>
+      <button className="btn" onClick={save} disabled={blocked} style={{ marginTop: 16, opacity: blocked ? 0.5 : 1 }}>บันทึกบิลนี้</button>
+    </div>
+  )
+}
+
+export function SetupNotice() {
+  return (
+    <div role="alert" style={{ marginTop: 12, padding: '12px 14px', borderRadius: 18, background: 'var(--c-rose)', fontSize: 14, lineHeight: 1.6 }}>
+      <b>ยังบันทึกบิลประจำขึ้นออนไลน์ไม่ได้</b><br />
+      ฐานข้อมูลยังไม่มีตารางบิลประจำ บิลที่เพิ่มตอนนี้จะหายเมื่อปิดแอป ให้เปิดไฟล์ supabase/fix-02-bills.sql ใน GitHub คัดลอกทั้งไฟล์ ไปวางที่ Supabase แล้วเลือก SQL Editor กด Run จากนั้นปิดแอปแล้วเปิดใหม่
+      {billsError && <span className="small muted" style={{ display: 'block', marginTop: 6 }}>รายละเอียด: {billsError}</span>}
     </div>
   )
 }
