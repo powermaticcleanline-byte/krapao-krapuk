@@ -28,7 +28,16 @@ function startsNextCycle(since: string | undefined, dueDay: number) {
   return since > `${monthKey(t)}-${pad(Math.min(dueDay, last))}`
 }
 const nextLabel = (dueDay: number) => { const t = today(); return `รอบแรก ${dueDay} ${MONTHS_SHORT[(t.getMonth() + 1) % 12]}` }
-const whenText = (_day: number, days: number) => (days === 0 ? 'ครบวันนี้' : days < 0 ? `เลยกำหนดมา ${-days} วัน` : `อีก ${days} วัน`)
+const whenText = (_day: number, days: number) => (days === 0 ? 'ครบวันนี้' : days === 1 ? 'ครบพรุ่งนี้' : days < 0 ? `เลยกำหนดมา ${-days} วัน` : `อีก ${days} วัน`)
+/** จำนวนวันถึงวันครบกำหนดของเดือนหน้า */
+function daysToNext(dueDay: number) {
+  const t = today()
+  const last = new Date(t.getFullYear(), t.getMonth() + 2, 0).getDate()
+  const due = new Date(t.getFullYear(), t.getMonth() + 1, Math.min(dueDay, last))
+  const now = new Date(t.getFullYear(), t.getMonth(), t.getDate())
+  return Math.round((due.getTime() - now.getTime()) / 86400000)
+}
+const SOON = 7 // รอบเดือนหน้าที่ครบภายใน 7 วัน นับเป็นใกล้ถึง ไม่ใช่รอบหน้า
 
 const DEBT_TINT: Record<Debt['kind'], string> = { card: 'var(--c-sky)', revolving: 'var(--c-sky)', installment: 'var(--c-butter)', hirePurchase: 'var(--c-sand)' }
 const DEBT_ICON: Record<Debt['kind'], string> = { card: ICON.card, revolving: ICON.card, installment: ICON.bag, hirePurchase: ICON.car }
@@ -39,7 +48,7 @@ const brandOf = (name: string) => BRANDS.find(([re]) => re.test(name))?.[1]
 const brandSrc = (slug: string) => `${import.meta.env.BASE_URL}brands/${slug}.png`
 
 type State = 'wait' | 'due' | 'paid' | 'next'
-interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; brand?: string; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
+interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; brand?: string; nextMonth?: boolean; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
 
 export default function Home({ go }: { go: (r: Route) => void }) {
   const { s, plan } = useStore()
@@ -68,20 +77,24 @@ export default function Home({ go }: { go: (r: Route) => void }) {
     for (const d of debts) {
       const paid = paidSum('debt', d.id)
       const fresh = !paid && startsNextCycle(d.since, d.dueDay)
-      const wait = !fresh && statement(d) && d.billMonth !== month && !paid
-      const days = daysLeft(d.dueDay)
-      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : fresh ? nextLabel(d.dueDay)
+      const soon = fresh && daysToNext(d.dueDay) <= SOON
+      // บิลที่ใส่ไว้แล้วเป็นของเดือนนี้หรือเดือนหน้า ไม่ต้องรอบิล
+      const wait = !fresh && statement(d) && (!d.billMonth || d.billMonth < month) && !paid
+      const days = soon ? daysToNext(d.dueDay) : daysLeft(d.dueDay)
+      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : soon ? `${whenText(d.dueDay, days)} ${d.dueDay} ${MONTHS_SHORT[monthNo % 12]}` : fresh ? nextLabel(d.dueDay)
         : wait ? (d.billMin != null ? `รอบิลเดือนนี้ บิลก่อนขั้นต่ำ ${baht(d.billMin)}` : 'รอบิล แตะเพื่อใส่ยอดจากบิล')
         : whenText(d.dueDay, days) + (d.termsLeft ? ` เหลือ ${d.termsLeft} งวด` : '')
-      out.push({ key: 'd' + d.id, kind: 'debt', id: d.id, name: label(d), amount: paid || (line(d)?.shouldPay ?? minPayment(d)), day: d.dueDay, days, state: paid ? 'paid' : fresh ? 'next' : wait ? 'wait' : 'due', tint: DEBT_TINT[d.kind], icon: DEBT_ICON[d.kind], note })
+      out.push({ key: 'd' + d.id, kind: 'debt', id: d.id, name: label(d), amount: paid || (line(d)?.shouldPay ?? minPayment(d)), day: d.dueDay, days, nextMonth: soon, state: paid ? 'paid' : soon ? 'due' : fresh ? 'next' : wait ? 'wait' : 'due', tint: DEBT_TINT[d.kind], icon: DEBT_ICON[d.kind], note })
     }
     for (const b of dueBills) {
       const paid = paidSum('recurring', b.id)
       const days = daysLeft(b.dueDay)
       const how = b.mode === 'collect' ? `หาร ${b.friends.length + 1} คน ส่วนเรา ${baht(billOurs(b))}` : b.mode === 'payFriend' ? `โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : b.cycle === 'year' ? 'รายปี' : ''
       const fresh = !paid && startsNextCycle(b.since, b.dueDay)
-      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : fresh ? [nextLabel(b.dueDay), how].filter(Boolean).join(' ') : [brandOf(b.name) ? `วันที่ ${b.dueDay}` : '', whenText(b.dueDay, days), how].filter(Boolean).join(' ')
-      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, brand: brandOf(b.name), amount: paid || billPay(b), day: b.dueDay, days, state: paid ? 'paid' : fresh ? 'next' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
+      const soon = fresh && daysToNext(b.dueDay) <= SOON
+      const bdays = soon ? daysToNext(b.dueDay) : days
+      const note = paid ? `จ่ายแล้ว ${baht(paid)}` : soon ? [whenText(b.dueDay, bdays), how].filter(Boolean).join(' ') : fresh ? [nextLabel(b.dueDay), how].filter(Boolean).join(' ') : [brandOf(b.name) ? `วันที่ ${b.dueDay}` : '', whenText(b.dueDay, days), how].filter(Boolean).join(' ')
+      out.push({ key: 'b' + b.id, kind: 'bill', id: b.id, name: b.name, brand: brandOf(b.name), amount: paid || billPay(b), day: b.dueDay, days: bdays, nextMonth: soon, state: paid ? 'paid' : soon ? 'due' : fresh ? 'next' : 'due', tint: b.kind === 'sub' ? 'var(--c-lilac)' : 'var(--c-mint)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note })
     }
     return out
   }, [s, plan, month]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -136,7 +149,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
           </g>
         </svg>
         <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 130px)' }}>
-          <div className="small muted" style={{ fontSize: 13 }}>{MONTHS_LONG[monthNo - 1]}ต้องจ่ายอีก</div>
+          <div className="small muted" style={{ fontSize: 13 }}>{todo.some((i) => i.nextMonth) ? 'ช่วงนี้ต้องจ่ายอีก' : `${MONTHS_LONG[monthNo - 1]}ต้องจ่ายอีก`}</div>
           <div className="fig" style={{ fontSize: 'clamp(30px, 10vw, 40px)', lineHeight: 1.15, whiteSpace: 'nowrap' }}>{hide ? '฿ • • • • •' : baht(left)}</div>
           <span aria-hidden="true" style={{ display: 'flex', gap: 3, marginTop: 10 }}>
             {Array.from({ length: 10 }, (_, k) => <Clover key={k} size={17} rotate={0} crayon={false} color={frac * 10 - k >= 0.5 ? 'var(--clover)' : 'var(--clover-off)'} />)}
@@ -152,7 +165,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
       </div>
 
       {cloudEnabled && !billsReady && <SetupNotice />}
-      {todo.length + paid.length > 0 && <MonthLine items={items.filter((i) => i.state !== 'next')} />}
+      {todo.length + paid.length > 0 && <MonthLine items={items.filter((i) => i.state !== 'next' && !i.nextMonth)} />}
 
       {items.length === 0 && collect.length === 0 ? (
         <div style={{ textAlign: 'center', marginTop: 32 }}>
@@ -165,7 +178,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </div>
       ) : (
         <>
-          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง', todo.filter((i) => i.state === 'due' && i.days >= 0)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
+          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง 7 วันนี้', todo.filter((i) => i.state === 'due' && i.days >= 0 && i.days <= SOON)], ['หลังจากนั้น', todo.filter((i) => i.state === 'due' && i.days > SOON)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
             .filter(([, list]) => list.length).map(([title, list]) => <Group key={title} title={title}>{list.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>)}
           {collect.length > 0 && (
             <Group title="รอเก็บเงินเพื่อน">
@@ -184,7 +197,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
               {showPaid && <div>{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
             </div>
           )}
-          {upcoming.length > 0 && <Group title="เริ่มรอบหน้า">{upcoming.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
+          {upcoming.length > 0 && <Group title="เดือนหน้า">{upcoming.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
           {laterBills.length > 0 && (
             <Group title="รายปี ยังไม่ถึงรอบ">
               {laterBills.map((b) => (
@@ -235,7 +248,7 @@ function DateTag({ i }: { i: Item }) {
     <span aria-hidden="true" style={{ position: 'relative', width: 50, height: 54, flex: 'none', borderRadius: '16px 16px 16px 6px', background: bg, boxShadow: wait ? 'inset 0 0 0 2px var(--coin)' : 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: late ? 'var(--tomato)' : 'var(--ink)', opacity: done ? 0.55 : 1, transform: `rotate(${late ? -3 : 0}deg)` }}>
       {i.day > 0 ? <>
         <span style={{ fontFamily: 'var(--display)', fontSize: 23, lineHeight: 1 }}>{i.day}</span>
-        <span style={{ fontSize: 10, marginTop: 2 }}>{late ? 'เลยกำหนด' : wait ? 'รอบิล' : i.days === 0 ? 'วันนี้' : 'วันที่'}</span>
+        <span style={{ fontSize: 10, marginTop: 2 }}>{late ? 'เลยกำหนด' : wait ? 'รอบิล' : i.days === 0 ? 'วันนี้' : i.days === 1 ? 'พรุ่งนี้' : 'วันที่'}</span>
       </> : <Icon d={i.icon} size={20} width={2} />}
       {done && <span style={{ position: 'absolute', right: -6, bottom: -6, width: 24, height: 24, borderRadius: 12, background: 'var(--accent)', color: 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 3px var(--bg)' }}><Icon d={ICON.check} size={13} width={3} /></span>}
     </span>
@@ -356,7 +369,7 @@ function DebtSheet({ d, title, masked, canDelete, ownerName, month, paid, should
 }) {
   const { actions } = useStore()
   const st = statement(d)
-  const waiting = st && d.billMonth !== month
+  const waiting = st && (!d.billMonth || d.billMonth < month)
   const [bill, setBill] = useState({ balance: String(d.balance), min: '', day: String(d.dueDay) })
   const pay = (amt: number) => {
     const a = Math.min(amt, d.balance)
