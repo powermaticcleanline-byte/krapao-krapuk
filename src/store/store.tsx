@@ -56,6 +56,7 @@ export const EXPENSE_CATS: Category[] = [
   { id: 'jar', name: 'หยอดกระปุก', kind: 'system', color: 'var(--pig)', budget: 0 },
   { id: 'salary', name: 'เงินเดือน', kind: 'income', color: 'var(--c-mint)', budget: 0 },
   { id: 'bonus', name: 'เงินพิเศษ', kind: 'income', color: 'var(--c-butter)', budget: 0 },
+  { id: 'ot', name: 'OT', kind: 'income', color: 'var(--c-lilac)', budget: 0 },
   { id: 'side', name: 'รายได้เสริม', kind: 'income', color: 'var(--c-sky)', budget: 0 },
   { id: 'other', name: 'อื่นๆ', kind: 'income', color: 'var(--c-sand)', budget: 0 }
 ]

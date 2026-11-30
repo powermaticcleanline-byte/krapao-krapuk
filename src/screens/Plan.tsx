@@ -18,6 +18,7 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
   const deductions = r.deductions ?? 0
   const target = r.emergencyTarget ?? 3000
   const windfalls = r.windfalls ?? []
+  const expectedOt = r.expectedOt ?? 0
   const gross = s.incomes.me + s.incomes.partner
   const other = s.actingAs === 'me' ? 'partner' : 'me'
   const start = cycleOf(new Date())
@@ -28,11 +29,17 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
     const paidDebts = new Set(s.txs.filter((t) => t.source === 'debt' && t.kind === 'expense' && inCycle(t.date)).map((t) => t.refId!))
     const paidBills = new Set(s.txs.filter((t) => t.source === 'recurring' && t.kind === 'expense' && inCycle(t.date)).map((t) => t.refId!))
     const saved = s.goals.find((g) => g.emergency)?.saved ?? 0
-    return projectPlan({
+    // OT และเงินพิเศษที่จดในรายรับจ่ายรอบนี้ (ไม่นับเงินเดือน และเงินที่เพื่อนคืนค่าบิล)
+    const extras = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat !== 'เงินเดือน' && (t.source === 'manual' || t.source === 'bonus'))
+    const extraFirst = extras.reduce((a, t) => a + t.amount, 0)
+    // โบนัสที่จดผ่านหน้าเงินพิเศษเข้าแล้ว ไม่ต้องนับเงินพิเศษที่วางแผนไว้ของรอบนี้ซ้ำ
+    const gotBonus = extras.some((t) => t.source === 'bonus')
+    const wfs = gotBonus ? windfalls.filter((w) => w.month !== start) : windfalls
+    return { extraFirst, ...projectPlan({
       debts: s.debts.filter((d) => !(d.owner === other && d.visibility === 'hidden')), bills: s.bills, income: gross - deductions, living,
-      emergencyTarget: target, emergencySaved: saved, windfalls, method: r.method, start, paidDebts, paidBills
-    })
-  }, [s.debts, s.bills, s.txs, s.goals, gross, deductions, living, target, windfalls, r.method, start, other])
+      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt
+    }) }
+  }, [s.debts, s.bills, s.txs, s.goals, gross, deductions, living, target, windfalls, expectedOt, r.method, start, other])
 
   const last = proj.months.at(-1)
   const max = Math.max(1, ...proj.months.map((m) => m.balance + m.mins + m.extra))
@@ -78,6 +85,13 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
           <span>รายได้สองคน<span className="small muted" style={{ display: 'block' }}>แก้ที่หน้าเราสองคน</span></span>
           <span className="fig" style={{ fontSize: 18 }}>{baht(gross)}</span>
         </button>
+        <EditField label="OT ที่คาดว่าจะได้ต่อเดือน" help="ใส่ 0 ไว้ปลอดภัยสุด ได้จริงแล้วจดในรายรับจ่าย แผนจะนับเอง" value={expectedOt} onSave={(n) => actions.setRules({ expectedOt: n })} />
+        {proj.extraFirst > 0 && (
+          <div style={{ ...rowBtn, cursor: 'default' }}>
+            <span>OT และเงินพิเศษรอบนี้<span className="small muted" style={{ display: 'block' }}>จดในรายรับจ่ายแล้ว นับเป็นเงินโปะเดือนนี้</span></span>
+            <span className="fig" style={{ fontSize: 18 }}>{baht(proj.extraFirst)}</span>
+          </div>
+        )}
         <EditField label="หักประกันสังคม ภาษี" help="รวมสองคนต่อเดือน" value={deductions} onSave={(n) => actions.setRules({ deductions: n })} />
         <EditField label="กินอยู่ต่อเดือน" help={`รวมค่าน้ำไฟ ประมาณวันละ ${baht(Math.round(living / 30))} สำหรับสองคน`} value={living} onSave={(n) => actions.setRules({ living: n })} />
         <button onClick={() => go('home')} style={rowBtn}>

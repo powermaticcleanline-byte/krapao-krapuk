@@ -111,6 +111,7 @@ export interface Rules {
   living?: number // กินอยู่ต่อเดือน รวมค่าน้ำไฟ
   deductions?: number // หักประกันสังคม ภาษี รวมสองคนต่อเดือน
   emergencyTarget?: number // เงินฉุกเฉินที่กันไว้ก่อนเริ่มโปะ
+  expectedOt?: number // OT หรือรายได้เสริมที่คาดว่าจะได้ต่อเดือน (0 = คิดแบบปลอดภัย)
   windfalls?: Windfall[] // เงินพิเศษที่รู้ล่วงหน้า เช่น โบนัส
 }
 
@@ -338,6 +339,8 @@ export interface Projection { months: ProjMonth[]; interest: number; done: boole
 export function projectPlan(o: {
   debts: Debt[]; bills: Bill[]; income: number; living: number; emergencyTarget: number; emergencySaved: number
   windfalls: Windfall[]; method: PayoffMethod; start: string; paidDebts: Set<string>; paidBills: Set<string>; maxMonths?: number
+  extraFirst?: number // OT และเงินพิเศษที่จดแล้วในรอบนี้
+  monthlyExtra?: number // OT ที่คาดว่าจะได้ทุกเดือน
 }): Projection {
   const ds = o.debts.filter(isOpen).map((d) => ({ ...d }))
   const months: ProjMonth[] = []
@@ -346,7 +349,8 @@ export function projectPlan(o: {
   for (let i = 0; i < (o.maxMonths ?? 120) && ds.some((d) => d.balance > 0.5); i++) {
     const monthNo = Number(ym.slice(5))
     const wf = o.windfalls.filter((w) => w.month === ym)
-    const income = o.income + wf.reduce((a, w) => a + w.amount, 0)
+    const ot = i === 0 ? Math.max(o.extraFirst ?? 0, o.monthlyExtra ?? 0) : o.monthlyExtra ?? 0
+    const income = o.income + ot + wf.reduce((a, w) => a + w.amount, 0)
     const fixed = o.bills.filter((b) => billDueIn(b, monthNo) && !(i === 0 && o.paidBills.has(b.id))).reduce((a, b) => a + billOurs(b), 0)
     const pays = new Map<string, number>()
     let mins = 0
