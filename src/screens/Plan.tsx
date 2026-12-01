@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { baht, useStore } from '../store/store'
-import { billMonthly, cycleOf, cycleRange, projectPlan, addMonths, type ProjMonth, type Windfall } from '../logic/money'
+import { billDueIn, billMonthly, billOurs, cycleOf, cycleRange, projectPlan, addMonths, type ProjMonth, type Windfall } from '../logic/money'
 import { MONTHS_LONG, MONTHS_SHORT } from '../logic/dates'
 import { Clover, EditField, Header, Icon, ICON, SEAMUS, Seg } from '../components/ui'
 import type { Route } from '../components/nav'
@@ -46,6 +46,11 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
   const shortMonths = proj.months.filter((m) => m.short > 0)
   const billsMonthly = Math.round(s.bills.reduce((a, b) => a + billMonthly(b), 0))
   const setWindfalls = (w: Windfall[]) => actions.setRules({ windfalls: w })
+  const byAmount = [...s.bills].sort((a, b) => billMonthly(b) - billMonthly(a))
+  const family = byAmount.filter((b) => FAMILY.test(b.name))
+  const others = byAmount.filter((b) => !FAMILY.test(b.name))
+  const fundNow = proj.months[0]?.fund ?? 0
+  const fundMax = Math.max(0, ...proj.months.slice(0, -1).map((m) => m.fund))
 
   return (
     <div className="screen">
@@ -76,6 +81,12 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
         </div>
       )}
 
+      {proj.months.length > 0 && fundMax > 0 && (
+        <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 18, background: 'var(--c-butter)', fontSize: 14, lineHeight: 1.55 }}>
+          <b>เงินฉุกเฉินเก็บไว้ ไม่เอาไปโปะ</b> มีอยู่ {baht(fundNow)} ตั้งแต่เดือนนี้ และขึ้นเป็น {baht(fundMax)} ระหว่างทาง ใช้เฉพาะตอนมีเรื่องด่วนจริง ถ้าใช้ไป เดือนถัดไปแผนจะเติมคืนก่อนแล้วค่อยโปะต่อ ปลดหนี้หมดแล้วเงินก้อนนี้ยังอยู่ครบ
+        </div>
+      )}
+
       {proj.months.length > 0 && <BalanceBars months={proj.months} max={max} />}
 
       <h2 className="h2" style={{ fontSize: 18, margin: '20px 0 4px' }}>ตัวเลขที่ใช้คิด</h2>
@@ -94,13 +105,24 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
         )}
         <EditField label="หักประกันสังคม ภาษี" help="รวมสองคนต่อเดือน" value={deductions} onSave={(n) => actions.setRules({ deductions: n })} />
         <EditField label="กินอยู่ต่อเดือน" help={`รวมค่าน้ำไฟ ประมาณวันละ ${baht(Math.round(living / 30))} สำหรับสองคน`} value={living} onSave={(n) => actions.setRules({ living: n })} />
-        <button onClick={() => go('home')} style={rowBtn}>
-          <span>บิลประจำส่วนของเรา<span className="small muted" style={{ display: 'block' }}>เฉลี่ยต่อเดือน แก้ที่หน้าเดือนนี้</span></span>
-          <span className="fig" style={{ fontSize: 18 }}>{baht(billsMonthly)}</span>
-        </button>
         <EditField label="เงินฉุกเฉินที่กันไว้ก่อน" help="เก็บให้ถึงยอดนี้ก่อน แล้วค่อยโปะหนี้" value={target} divider={false} onSave={(n) => actions.setRules({ emergencyTarget: n })} />
       </div>
-      <div style={{ marginTop: 10 }}>
+      <h2 className="h2" style={{ fontSize: 18, margin: '20px 0 4px' }}>จ่ายประจำทุกเดือน</h2>
+      <p className="small muted" style={{ margin: '0 0 8px' }}>นับเฉพาะส่วนของเรา รวมเดือนละ {baht(billsMonthly)} กดดินสอแก้ยอดได้เลย</p>
+      {family.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 14, margin: '4px 0 6px' }}>ให้ที่บ้าน รวม {baht(Math.round(family.reduce((a, b) => a + billMonthly(b), 0)))} ต่อเดือน</h3>
+          <div className="group" style={{ padding: '0 16px' }}>{family.map((b, i) => <BillLine key={b.id} b={b} last={i === family.length - 1} />)}</div>
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 14, margin: '14px 0 6px' }}>บิลอื่น รวม {baht(Math.round(others.reduce((a, b) => a + billMonthly(b), 0)))} ต่อเดือน</h3>
+          <div className="group" style={{ padding: '0 16px' }}>{others.map((b, i) => <BillLine key={b.id} b={b} last={i === others.length - 1} />)}</div>
+        </>
+      )}
+
+      <div style={{ marginTop: 14 }}>
         <Seg label="วิธีโปะ" value={r.method} onChange={(m) => actions.setRules({ method: m })} options={[['avalanche', 'ดอกแพงสุดก่อน'], ['snowball', 'ก้อนเล็กสุดก่อน']]} />
       </div>
 
@@ -121,8 +143,23 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
       <h2 className="h2" style={{ fontSize: 18, margin: '24px 0 4px' }}>ทีละเดือน</h2>
       <p className="small muted" style={{ margin: '0 0 4px' }}>แตะเดือนเพื่อดูว่าต้องจ่ายเจ้าไหนเท่าไหร่ เดือนแรกนับเฉพาะที่ยังไม่ได้จ่าย</p>
       <div>
-        {proj.months.map((m) => <MonthRow key={m.month} m={m} open={open === m.month} onToggle={() => setOpen(open === m.month ? null : m.month)} />)}
+        {proj.months.map((m) => <MonthRow key={m.month} m={m} bills={s.bills} open={open === m.month} onToggle={() => setOpen(open === m.month ? null : m.month)} />)}
       </div>
+    </div>
+  )
+}
+
+const FAMILY = /ให้|ที่บ้าน|พ่อ|แม่/
+
+/** บิลหนึ่งรายการ: บิลที่จ่ายเองแก้ยอดได้ บิลที่หารกับเพื่อนไปแก้ที่หน้าบิล */
+function BillLine({ b, last }: { b: import('../logic/money').Bill; last: boolean }) {
+  const { actions } = useStore()
+  const per = b.cycle === 'year' ? 'ต่อปี' : 'ต่อเดือน'
+  if (b.mode === 'solo') return <EditField label={b.name} help={per} value={b.amount} divider={!last} onSave={(n) => actions.updateBill(b.id, { amount: n })} />
+  return (
+    <div style={{ ...rowBtn, cursor: 'default', borderBottom: last ? 0 : rowBtn.borderBottom }}>
+      <span>{b.name}<span className="small muted" style={{ display: 'block' }}>{b.mode === 'collect' ? 'ส่วนของเรา หลังเพื่อนคืน' : `ส่วนของเราที่โอนให้${b.payTo ?? 'เพื่อน'}`} {per}</span></span>
+      <span className="fig" style={{ fontSize: 18 }}>{baht(billOurs(b))}</span>
     </div>
   )
 }
@@ -142,7 +179,7 @@ function BalanceBars({ months, max }: { months: ProjMonth[]; max: number }) {
           <g key={m.month}>
             <rect x={x} y={H - h} width={bw} height={h} rx={Math.min(6, bw / 2)} style={{ fill: m.short > 0 ? 'var(--tomato)' : 'var(--c-sky)' }} />
             {m.closed.length > 0 && <circle cx={x + bw / 2} cy={H - h - 8} r={5} style={{ fill: 'var(--clover)' }} />}
-            {(i === 0 || (i === n - 1 && (n - 1) % 3 >= 2) || i % 3 === 0) && <text x={x + bw / 2} y={H + 16} textAnchor="middle" style={{ font: '10px var(--text)', fill: 'var(--muted)' }}>{short(m.month)}</text>}
+            {(i === 0 || (i === n - 1 && (n - 1) % 3 >= 2) || i % 3 === 0) && <text x={i === 0 ? x : i === n - 1 ? x + bw : x + bw / 2} y={H + 16} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} style={{ font: '10px var(--text)', fill: 'var(--muted)' }}>{short(m.month)}</text>}
           </g>
         )
       })}
@@ -150,7 +187,7 @@ function BalanceBars({ months, max }: { months: ProjMonth[]; max: number }) {
   )
 }
 
-function MonthRow({ m, open, onToggle }: { m: ProjMonth; open: boolean; onToggle: () => void }) {
+function MonthRow({ m, open, onToggle, bills }: { m: ProjMonth; open: boolean; onToggle: () => void; bills: import('../logic/money').Bill[] }) {
   const [y, mo] = m.month.split('-').map(Number)
   const line = (label: string, v: number, strong = false) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '3px 0', fontWeight: strong ? 600 : 400 }}><span>{label}</span><span className="fig">{baht(v)}</span></div>
@@ -166,7 +203,7 @@ function MonthRow({ m, open, onToggle }: { m: ProjMonth; open: boolean; onToggle
           <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>จ่ายหนี้ {baht(m.mins + m.extra)}</span>
           <span style={{ display: 'block', fontSize: 12, color: m.short > 0 ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45 }}>
             {m.short > 0 ? `เงินไม่พอ ขาด ${baht(m.short)}` : m.extra > 0 ? `โปะเพิ่ม ${baht(m.extra)}` : 'จ่ายตามงวดและขั้นต่ำ'}
-            {m.saved > 0 && ` เก็บฉุกเฉิน ${baht(m.saved)}`}
+            {m.saved > 0 ? ` เติมเงินฉุกเฉิน ${baht(m.saved)} รวมเป็น ${baht(m.fund)}` : m.fund > 0 ? ` เงินฉุกเฉินยังอยู่ ${baht(m.fund)}` : ''}
           </span>
           {m.closed.length > 0 && (
             <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
@@ -183,9 +220,9 @@ function MonthRow({ m, open, onToggle }: { m: ProjMonth; open: boolean; onToggle
       {open && (
         <div style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 18, background: 'var(--surface)' }}>
           {line('รายได้', m.income)}
-          {line('บิลประจำ', -m.fixed)}
+          {bills.filter((b) => billDueIn(b, Number(m.month.slice(5)))).map((b) => <div key={b.id}>{line(b.name, -billOurs(b))}</div>)}
           {line('กินอยู่', -m.living)}
-          {m.saved > 0 && line('เก็บเงินฉุกเฉิน', -m.saved)}
+          {m.saved > 0 && line('เติมเงินฉุกเฉิน', -m.saved)}
           <div style={{ borderTop: '1px solid var(--hair)', margin: '6px 0' }} />
           {m.pays.map((p) => line(p.name, p.amount))}
           <div style={{ borderTop: '1px solid var(--hair)', margin: '6px 0' }} />
