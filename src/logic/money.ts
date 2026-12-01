@@ -407,3 +407,29 @@ export function projectPlan(o: {
   }
   return { months, interest: round(interest), done: !ds.some((d) => d.balance > 0.5) }
 }
+
+// ---------- ปฏิทินเงินกินอยู่รายวัน ----------
+export interface DayMoney { date: string; base: number; carryIn: number; spent: number; saved: number; carryOut: number }
+
+const addDay = (iso: string, n: number) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10) }
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1
+
+/** แบ่งเงินกินอยู่เท่ากันทุกวัน วันไหนใช้ไม่หมดทบไปวันถัดไป ใช้เกินก็หักจากวันถัดไป
+ *  รายจ่ายก่อนวันเริ่มนับรวมไว้ที่วันแรก หยุดคิดที่วันนี้ (วันหลังจากนี้มีแค่งบวันละเท่าเดิม) */
+export function dailyMoney({ money, start, end, today, spent, saved }: { money: number; start: string; end: string; today: string; spent: Record<string, number>; saved: Record<string, number> }) {
+  const n = Math.max(1, daysBetween(start, end))
+  const base = Math.floor(Math.max(0, money) / n)
+  const before = (rec: Record<string, number>) => Object.entries(rec).filter(([d]) => d < start).reduce((a, [, v]) => a + v, 0)
+  const days: DayMoney[] = []
+  let carry = 0
+  for (let i = 0; i < n; i++) {
+    const date = addDay(start, i)
+    const sp = (spent[date] ?? 0) + (i === 0 ? before(spent) : 0)
+    const sv = (saved[date] ?? 0) + (i === 0 ? before(saved) : 0)
+    const past = date <= today
+    const out = past ? carry + base - sp - sv : carry
+    days.push({ date, base, carryIn: carry, spent: past ? sp : 0, saved: past ? sv : 0, carryOut: past ? out : carry })
+    if (past) carry = out
+  }
+  return { base, days }
+}

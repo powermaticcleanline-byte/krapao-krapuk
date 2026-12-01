@@ -146,3 +146,18 @@ describe('แผนปลดหนี้รายเดือน', () => {
     expect(cycleRange('2026-12')).toEqual(['2026-11-25', '2026-12-24'])
   })
 })
+
+import { dailyMoney } from './money'
+describe('dailyMoney', () => {
+  it('carries leftovers and overspend into the next day', () => {
+    const { base, days } = dailyMoney({ money: 300, start: '2026-12-01', end: '2026-12-03', today: '2026-12-02', spent: { '2026-11-30': 20, '2026-12-01': 50, '2026-12-02': 200 }, saved: {} })
+    expect(base).toBe(100)
+    expect(days[0]).toMatchObject({ spent: 70, carryOut: 30 })
+    expect(days[1]).toMatchObject({ carryIn: 30, spent: 200, carryOut: -70 })
+    expect(days[2]).toMatchObject({ carryIn: -70, spent: 0 })
+  })
+  it('counts money moved to savings', () => {
+    const { days } = dailyMoney({ money: 200, start: '2026-12-01', end: '2026-12-02', today: '2026-12-01', spent: {}, saved: { '2026-12-01': 60 } })
+    expect(days[0].carryOut).toBe(40)
+  })
+})

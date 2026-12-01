@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { Route } from '../components/nav'
 import { baht, useStore, visibleTxs, whoName, EXPENSE_CATS } from '../store/store'
 import { EditField, Header, Icon, ICON, SEAMUS, Clover } from '../components/ui'
 import { MONTHS_SHORT, monthLabel } from '../logic/dates'
@@ -7,7 +8,7 @@ import { isLivingSpend, useLiving, useProjection } from '../store/useProjection'
 
 type Filter = 'all' | 'income' | 'expense'
 
-export default function Ledger() {
+export default function Ledger({ go }: { go: (r: Route) => void }) {
   const { s, actions } = useStore()
   const txs = visibleTxs(s)
   // นับตามรอบเงินเดือน 25 ถึง 24 เงินเดือนปลายเดือนกับของที่จ่ายจากเงินนั้นอยู่รอบเดียวกัน
@@ -38,7 +39,7 @@ export default function Ledger() {
   const livingTx = list.filter((t) => isLivingSpend(t, envelopes))
   const used = livingTx.reduce((a, t) => a + t.amount, 0)
   const left = livingMoney - used
-  const { daysLeft, perDay } = food
+  const { perDay } = food
   const spendCats = s.categories.filter((c) => c.kind === 'expense' && !envelopes.includes(c.name))
   const allocated = spendCats.reduce((a, c) => a + c.budget, 0)
   const usedIn = (name: string) => livingTx.filter((t) => t.cat === name).reduce((a, t) => a + t.amount, 0)
@@ -63,7 +64,7 @@ export default function Ledger() {
           <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 96px)' }}>
             <div style={{ fontSize: 14 }}>เงินกินอยู่รอบนี้เหลือ</div>
             <div className="fig" style={{ fontSize: 'clamp(34px, 11vw, 44px)', lineHeight: 1.1, color: left < 0 ? 'var(--tomato)' : 'var(--ink)' }}>{(left < 0 ? '−' : '') + baht(Math.abs(left))}</div>
-            <div style={{ fontSize: 15, marginTop: 4 }}>{left > 0 ? <>ใช้ได้วันละ <b>{baht(perDay)}</b> อีก {daysLeft} วัน</> : left < 0 ? 'ใช้เกินไปแล้ว' : 'ใช้หมดแล้ว'}</div>
+            <div style={{ fontSize: 15, marginTop: 4 }}>{left > 0 ? <button onClick={() => go('daily')} style={{ border: 0, background: 'transparent', padding: 0, font: 'inherit', color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>ใช้ได้วันละ <b>{baht(perDay)}</b> ดูปฏิทินรายวัน</button> : left < 0 ? 'ใช้เกินไปแล้ว' : 'ใช้หมดแล้ว'}</div>
           </div>
           <img className="mascot" src={SEAMUS.ledger} alt="" width={96} height={120} style={{ position: 'absolute', right: 6, top: 14, width: 96, height: 120, objectFit: 'contain', objectPosition: '50% 0%' }} />
           <div aria-hidden="true" style={{ position: 'relative', height: 10, borderRadius: 5, background: 'rgba(255,255,255,.7)', marginTop: 12, overflow: 'hidden' }}>

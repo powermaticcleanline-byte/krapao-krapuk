@@ -2,6 +2,10 @@ import { useMemo } from 'react'
 import { useStore, type AppState } from './store'
 import { cycleOf, cycleRange, projectPlan } from '../logic/money'
 
+/** เงินกินอยู่ที่เหลือแล้วย้ายไปเก็บจากหน้าปฏิทินรายวัน */
+export const DAILY_SAVE = 'เก็บจากเงินกินอยู่ที่เหลือ'
+export const isDailySave = (t: AppState['txs'][number]) => t.kind === 'expense' && t.cat === 'หยอดกระปุก' && t.note === DAILY_SAVE
+
 /** หมวดที่ไม่ใช่ค่ากินอยู่: หนี้ หยอดกระปุก และบิลที่จดผ่านหน้าเดือนนี้ */
 export function isLivingSpend(t: AppState['txs'][number], envelopes: string[]) {
   return t.kind === 'expense' && t.source === 'manual' && t.cat !== 'จ่ายหนี้' && t.cat !== 'หยอดกระปุก' && !envelopes.includes(t.cat)
@@ -52,11 +56,15 @@ export function useLiving() {
   const { proj, living, start, from, to } = useProjection()
   const envelopes = s.bills.filter((b) => b.kind === 'envelope').map((b) => b.name)
   const money = proj.months[0]?.living ?? living
-  const used = s.txs.filter((t) => t.date >= from && t.date <= to && isLivingSpend(t, envelopes)).reduce((a, t) => a + t.amount, 0)
+  const used = s.txs.filter((t) => t.date >= from && t.date <= to && (isLivingSpend(t, envelopes) || isDailySave(t))).reduce((a, t) => a + t.amount, 0)
   const left = money - used
   // นับถึงวันสุดท้ายของเดือนของรอบ (เงินเดือนรอบหน้าออกปลายเดือนนั้น)
   const [y, m] = start.split('-').map(Number)
   const now = new Date(); now.setHours(0, 0, 0, 0)
   const daysLeft = Math.max(1, Math.round((new Date(y, m, 0).getTime() - now.getTime()) / 86400000) + 1)
-  return { money, used, left, daysLeft, perDay: Math.floor(Math.max(0, left) / daysLeft) }
+  // วันเริ่มนับ = วันที่เงินเดือนเข้าครั้งแรกในรอบนี้ ถึงวันสุดท้ายของเดือนของรอบ
+  const salary = s.txs.filter((t) => t.kind === 'income' && t.cat === 'เงินเดือน' && t.date >= from && t.date <= to).map((t) => t.date).sort()[0]
+  const periodStart = salary ?? from
+  const periodEnd = `${start}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  return { money, used, left, daysLeft, perDay: Math.floor(Math.max(0, left) / daysLeft), periodStart, periodEnd, envelopes, from, to }
 }

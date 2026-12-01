@@ -8,6 +8,7 @@ import { useLiving } from '../store/useProjection'
 import { billsReady } from '../store/cloud'
 import { cloudEnabled } from '../store/supabase'
 import { SetupNotice } from './AddBill'
+import { useDaily } from './Daily'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const today = () => new Date()
@@ -54,6 +55,7 @@ interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; b
 export default function Home({ go }: { go: (r: Route) => void }) {
   const { s, plan, actions } = useStore()
   const food = useLiving()
+  const daily = useDaily()
   const [fixBal, setFixBal] = useState(false)
   const [open, setOpen] = useState<{ kind: 'debt' | 'bill'; id: string } | null>(null)
   const [showPaid, setShowPaid] = useState(false)
@@ -142,7 +144,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const parts: { key: string; label: string; amt: number; color: string; go?: Route }[] = [
     { key: 'due', label: `ต้องจ่ายก่อนเงินเดือนรอบหน้า ${dueNow.length} รายการ`, amt: dues, color: 'var(--c-rose)' },
     ...(envelopes.length ? [{ key: 'env', label: `กันไว้${envelopes.map((b) => b.name).join(' ')}`, amt: envLeft, color: 'var(--c-sky)' }] : []),
-    { key: 'eat', label: `กินอยู่ วันละ ${baht(food.perDay)}`, amt: eat, color: 'var(--c-butter)', go: 'ledger' },
+    { key: 'eat', label: `กินอยู่ วันนี้ใช้ได้ ${baht(Math.max(0, daily.canUse))}`, amt: eat, color: 'var(--c-butter)', go: 'daily' },
     { key: 'rest', label: rest >= 0 ? 'เหลือไว้เก็บฉุกเฉินหรือโปะหนี้' : 'เงินไม่พอตามแผน', amt: rest, color: rest >= 0 ? 'var(--clover)' : 'var(--tomato)', go: 'plan' },
   ]
 

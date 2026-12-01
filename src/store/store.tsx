@@ -319,11 +319,11 @@ function useAppStore(cloud?: CloudCtx) {
       }),
       clearPrepay: (id: string, friendId: string) => update((st) => ({ ...st, bills: st.bills.map((x) => (x.id === id ? { ...x, friends: x.friends.map((y) => (y.id === friendId ? { ...y, paidUntil: undefined } : y)) } : x)) })),
       updateDebt: (id: string, patch: Partial<Debt>) => update((st) => ({ ...st, debts: st.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
-      deposit: (goalId: string, amount: number) => update((st) => {
+      deposit: (goalId: string, amount: number, note?: string) => update((st) => {
         const g = st.goals.find((x) => x.id === goalId)
         if (!g || amount <= 0) return st
         const goals = st.goals.map((x) => (x.id === goalId ? { ...x, saved: x.saved + amount } : x))
-        return withTx({ ...st, goals }, { kind: 'expense', cat: 'หยอดกระปุก', amount, who: st.actingAs, note: g.name, source: 'goal', refId: goalId, private: !!g.secret, date: todayISO() })
+        return withTx({ ...st, goals }, { kind: 'expense', cat: 'หยอดกระปุก', amount, who: st.actingAs, note: note ?? g.name, source: 'goal', refId: goalId, private: !!g.secret, date: todayISO() })
       }),
       addGoal: (g: Omit<Goal, 'id'>) => update((st) => ({ ...st, goals: [...st.goals, { ...g, id: uid() }] })),
       updateGoal: (id: string, patch: Partial<Goal>) => update((st) => ({ ...st, goals: st.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
