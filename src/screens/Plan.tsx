@@ -50,6 +50,8 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
   const family = byAmount.filter((b) => FAMILY.test(b.name))
   const others = byAmount.filter((b) => !FAMILY.test(b.name))
   const fundNow = proj.months[0]?.fund ?? 0
+  const emGoal = s.goals.find((g) => g.emergency)
+  const surplus = Math.round(gross - deductions + expectedOt - billsMonthly - living)
   const fundMax = Math.max(0, ...proj.months.slice(0, -1).map((m) => m.fund))
 
   return (
@@ -74,6 +76,17 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
         </div>
         <img className="mascot" src={SEAMUS.happy} alt="" width={130} height={160} style={{ position: 'absolute', right: -4, bottom: 0, width: 130, height: 160, objectFit: 'contain', objectPosition: '50% 100%' }} />
       </div>
+
+      {proj.done && last && emGoal && emGoal.target > last.fund && (
+        <div style={{ marginTop: 12, padding: '14px 16px', borderRadius: 22, background: 'var(--c-sky)' }}>
+          <div className="small" style={{ fontSize: 13 }}>หลังปลดหนี้ ย้ายเงินที่เคยจ่ายหนี้มาเก็บแทน เงินฉุกเฉินครบเป้า</div>
+          <div className="fig" style={{ fontSize: 26, lineHeight: 1.3 }}>{surplus > 0 ? long(addMonths(last.month, Math.ceil((emGoal.target - last.fund) / surplus))) : 'ยังเก็บไม่ได้'}</div>
+          <div style={{ fontSize: 13, lineHeight: 1.5 }}>{surplus > 0 ? `เก็บเดือนละ ${baht(surplus)} อีกราว ${Math.ceil((emGoal.target - last.fund) / surplus)} เดือนหลังปลดหนี้` : 'รายได้ไม่พอเหลือเก็บ'}</div>
+          <div style={{ marginTop: 6, padding: '0 12px', borderRadius: 16, background: 'var(--surface)' }}>
+            <EditField label="เป้าเงินฉุกเฉิน" help="เงินเดือนคนละ 6 เดือน" value={emGoal.target} divider={false} onSave={(n) => actions.updateGoal(emGoal.id, { target: n })} />
+          </div>
+        </div>
+      )}
 
       {shortMonths.length > 0 && (
         <div role="alert" style={{ marginTop: 12, padding: '12px 14px', borderRadius: 18, background: 'var(--c-rose)', fontSize: 14, lineHeight: 1.55 }}>
