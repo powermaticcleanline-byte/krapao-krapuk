@@ -81,11 +81,12 @@ export default function Ledger() {
         const [, mm, dd] = day.split('-').map(Number)
         return (
           <div key={day} style={{ marginTop: 16 }}>
-            <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 4 }}><span>{dd} {MONTHS_SHORT[mm - 1]}</span><span>{(sum >= 0 ? '+' : '−') + baht(Math.abs(sum))}</span></div>
+            <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 4 }}><span>{dd} {MONTHS_SHORT[mm - 1]}</span><span style={{ color: sum >= 0 ? 'var(--accent)' : undefined }}>{(sum >= 0 ? '+' : '−') + baht(Math.abs(sum))}</span></div>
             <div className="group" style={{ padding: '0 14px 0 16px' }}>
               {rows.map((t, i) => (
                 <EditField key={t.id} label={t.note} help={`${t.cat} ${whoName(s, t.who)}${t.kind === 'income' ? 'ได้รับ' : 'จ่าย'}${t.private ? ' ส่วนตัว' : ''}${t.source !== 'manual' ? ' อัตโนมัติ' : ''}`}
-                  value={t.amount} prefix={t.kind === 'income' ? '+฿' : '฿'} divider={i < rows.length - 1}
+                  value={t.amount} prefix={t.kind === 'income' ? '+฿' : '−฿'} divider={i < rows.length - 1}
+                  color={t.kind === 'income' ? 'var(--accent)' : undefined} lead={<KindDot income={t.kind === 'income'} />}
                   onSave={(n) => actions.editTxAmount(t.id, n)} onDelete={() => actions.deleteTx(t.id)} min={1} />
               ))}
             </div>
@@ -99,5 +100,14 @@ export default function Ledger() {
         </div>
       )}
     </div>
+  )
+}
+
+/** วงกลมบอกว่าเงินเข้าหรือเงินออก: เขียวลูกศรลง = เงินเข้า, ชมพูลูกศรขึ้น = เงินออก */
+function KindDot({ income }: { income: boolean }) {
+  return (
+    <span aria-label={income ? 'รายรับ' : 'รายจ่าย'} role="img" style={{ width: 30, height: 30, flex: 'none', borderRadius: 15, background: income ? 'var(--accent-soft)' : 'var(--c-rose)', color: income ? 'var(--accent)' : 'var(--tomato)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <Icon d={income ? 'M12 5v13M6 12l6 6 6-6' : 'M12 19V6M6 12l6-6 6 6'} size={15} width={2.6} />
+    </span>
   )
 }

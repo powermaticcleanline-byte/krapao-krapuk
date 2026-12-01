@@ -87,8 +87,9 @@ export function Confetti({ width = 340, height = 220 }: { width?: number; height
 }
 
 /** ค่าที่แก้ได้: แสดงเป็นตัวเลข ต้องกดดินสอก่อน แล้วบันทึกหรือยกเลิก */
-export function EditField({ label, help, value, prefix = '฿', suffix = '', onSave, onDelete, divider = true, min = 0, max }: {
+export function EditField({ label, help, value, prefix = '฿', suffix = '', onSave, onDelete, divider = true, min = 0, max, lead, color }: {
   label: string; help?: string; value: number; prefix?: string; suffix?: string; onSave: (n: number) => void; onDelete?: () => void; divider?: boolean; min?: number; max?: number
+  lead?: ReactNode; color?: string
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -109,13 +110,14 @@ export function EditField({ label, help, value, prefix = '฿', suffix = '', onS
   const shown = `${prefix}${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${suffix ? ' ' + suffix : ''}`
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 58, borderBottom: divider ? '1px solid var(--hair)' : 0 }}>
+      {lead}
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: 14 }}>{label}</div>
         {help && !editing && <div className="small muted" style={{ lineHeight: 1.4 }}>{help}</div>}
       </div>
       {!editing ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className={'fig' + (pop ? ' pop' : '')} style={{ fontSize: 19, whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 8, background: pop ? 'var(--accent-soft)' : 'transparent' }}>{shown}</span>
+          <span className={'fig' + (pop ? ' pop' : '')} style={{ fontSize: 19, color, whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 8, background: pop ? 'var(--accent-soft)' : 'transparent' }}>{shown}</span>
           <button ref={pencil} className="icon-btn" onClick={() => { setDraft(String(value)); setEditing(true) }} aria-label={`แก้ไข${label}`} title="แก้ไข" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
             <Icon d={ICON.pencil} size={18} />
           </button>
