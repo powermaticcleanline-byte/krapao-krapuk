@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { baht, useStore } from '../store/store'
 import { billDueIn, billOurs, billPay, cycleOf, cycleRange, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
 import { MONTHS_LONG, MONTHS_SHORT, billMonthFor } from '../logic/dates'
-import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
+import { Confetti, EditField, EditText, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
 import { billsReady } from '../store/cloud'
 import { cloudEnabled } from '../store/supabase'
@@ -407,6 +407,7 @@ function DebtSheet({ d, title, masked, canDelete, ownerName, month, paid, should
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>ของ{ownerName} {st ? 'ยอดตามบิลทุกเดือน' : 'ผ่อนเท่ากันทุกเดือน'}</p>
+      <EditText label="ชื่อ" value={d.name} onSave={(v) => actions.updateDebt(d.id, { name: v })} />
 
       {waiting ? (
         <div style={{ padding: '4px 14px 14px', borderRadius: 18, background: 'var(--c-butter)' }}>
@@ -470,6 +471,7 @@ function BillSheet({ b, used, month, due, paid, onClose, onPaid }: { b: Bill; us
         {b.kind === 'sub' ? 'ค่าสมาชิก' : b.kind === 'envelope' ? 'กันเงินไว้ทยอยใช้ จดรายจ่ายหมวดนี้ตามใช้จริง' : 'บิลประจำ'} {b.cycle === 'year' ? `รายปี จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]}` : 'รายเดือน'}
         {b.mode === 'collect' ? ' เราจ่ายเต็มแล้วเก็บเพื่อน' : b.mode === 'payFriend' ? ` โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : ''}
       </p>
+      <EditText label="ชื่อ" value={b.name} onSave={(v) => actions.updateBill(b.id, { name: v })} />
       <EditField label={b.kind === 'envelope' ? 'กันไว้ต่อรอบ' : 'ราคาเต็มต่อรอบ'} value={b.amount} onSave={(n) => actions.updateBill(b.id, { amount: n })} />
       {b.mode === 'payFriend' && <EditField label={`ส่วนของเราที่โอนให้${b.payTo ?? 'เพื่อน'}`} value={b.myShare ?? 0} onSave={(n) => actions.updateBill(b.id, { myShare: n })} />}
       <EditField label="ครบกำหนดวันที่" value={b.dueDay} prefix="" min={1} max={31} divider={b.mode === 'collect'} onSave={(n) => actions.updateBill(b.id, { dueDay: Math.round(n) })} />

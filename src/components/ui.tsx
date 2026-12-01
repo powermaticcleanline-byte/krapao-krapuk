@@ -140,6 +140,44 @@ export function EditField({ label, help, value, prefix = '฿', suffix = '', onS
   )
 }
 
+/** ช่องข้อความที่แก้ได้ด้วยดินสอ เช่น ชื่อหนี้ ชื่อบิล */
+export function EditText({ label, value, onSave, divider = true }: { label: string; value: string; onSave: (v: string) => void; divider?: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const input = useRef<HTMLInputElement>(null)
+  const pencil = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (editing) { input.current?.focus(); input.current?.select() } }, [editing])
+  const done = (save: boolean) => {
+    const v = draft.trim()
+    if (save && v && v !== value) onSave(v)
+    setEditing(false)
+    window.setTimeout(() => pencil.current?.focus(), 0)
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 58, borderBottom: divider ? '1px solid var(--hair)' : 0 }}>
+      {!editing ? (
+        <>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="small muted">{label}</div>
+            <div style={{ fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
+          </div>
+          <button ref={pencil} className="icon-btn" onClick={() => { setDraft(value); setEditing(true) }} aria-label={`แก้ไข${label}`} title="แก้ไข" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            <Icon d={ICON.pencil} size={18} />
+          </button>
+        </>
+      ) : (
+        <>
+          <input ref={input} className="field" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={label}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(true) } else if (e.key === 'Escape') { e.preventDefault(); done(false) } }}
+            style={{ flex: 1, minWidth: 0, background: 'var(--bg)', boxShadow: 'inset 0 0 0 1.5px var(--accent)' }} />
+          <button className="icon-btn" onClick={() => done(true)} aria-label={`บันทึก${label}`} style={{ background: 'var(--accent)', color: 'var(--white)' }}><Icon d={ICON.check} size={18} width={2.6} /></button>
+          <button className="icon-btn" onClick={() => done(false)} aria-label="ยกเลิกการแก้ไข" style={{ color: 'var(--muted)' }}><Icon d={ICON.close} size={16} width={2.6} /></button>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const closeBtn = useRef<HTMLButtonElement>(null)
   const close = useRef(onClose)
