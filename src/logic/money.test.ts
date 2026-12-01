@@ -161,3 +161,25 @@ describe('dailyMoney', () => {
     expect(days[0].carryOut).toBe(40)
   })
 })
+
+import { lumpsIn } from './money'
+import { isLivingSpend } from '../store/useProjection'
+describe('pots and lumps', () => {
+  const base = { id: 'x', date: '2026-11-30', kind: 'expense' as const, cat: 'กับข้าว', amount: 75, who: 'me' as const, note: 'ข้าวเช้า', source: 'manual' as const }
+  it('spending from last month money does not use this month living money', () => {
+    expect(isLivingSpend(base, [])).toBe(true)
+    expect(isLivingSpend({ ...base, pot: 'prev' }, [])).toBe(false)
+    expect(isLivingSpend({ ...base, pot: 'lump' }, [])).toBe(false)
+  })
+  it('a lump in the period lowers the daily budget evenly', () => {
+    const lumps = [{ id: 'f', name: 'ฟิตเนส 90 วัน', amount: 1990, date: '2026-12-09', by: 'Ton' }, { id: 'o', name: 'นอกรอบ', amount: 500, date: '2027-01-05', by: 'Ton' }]
+    const inside = lumpsIn(lumps, '2026-11-30', '2026-12-31')
+    expect(inside.map((l) => l.id)).toEqual(['f'])
+    const money = 7040
+    const before = dailyMoney({ money, start: '2026-11-30', end: '2026-12-31', today: '2026-11-30', spent: {}, saved: {} }).base
+    const after = dailyMoney({ money: money - 1990, start: '2026-11-30', end: '2026-12-31', today: '2026-11-30', spent: {}, saved: {} }).base
+    expect(before).toBe(220)
+    expect(after).toBe(Math.floor((money - 1990) / 32))
+    expect(before - after).toBeGreaterThanOrEqual(Math.floor(1990 / 32))
+  })
+})

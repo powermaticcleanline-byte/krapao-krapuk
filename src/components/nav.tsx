@@ -78,6 +78,7 @@ export function QuickAdd({ kind: initial, onClose }: { kind: TxKind; onClose: ()
   const [note, setNote] = useState('')
   const [who, setWho] = useState(s.actingAs)
   const [priv, setPriv] = useState(false)
+  const [prev, setPrev] = useState(false)
   const [err, setErr] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { window.setTimeout(() => ref.current?.focus(), 80) }, [kind])
@@ -85,7 +86,7 @@ export function QuickAdd({ kind: initial, onClose }: { kind: TxKind; onClose: ()
   const save = () => {
     const n = Number(amt)
     if (!(n > 0)) { setErr(true); ref.current?.focus(); return }
-    actions.addTx({ kind, cat, amount: n, note: note.trim() || cat, who, private: kind === 'expense' && priv })
+    actions.addTx({ kind, cat, amount: n, note: note.trim() || cat, who, private: kind === 'expense' && priv, pot: kind === 'expense' && prev ? 'prev' : undefined })
     onClose()
   }
   const colorOf = (n: string) => EXPENSE_CATS.find((c) => c.name === n)?.color ?? 'var(--c-sand)'
@@ -115,6 +116,12 @@ export function QuickAdd({ kind: initial, onClose }: { kind: TxKind; onClose: ()
           </label>
         )}
       </div>
+      {kind === 'expense' && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, minHeight: 44, marginTop: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={prev} onChange={(e) => setPrev(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--accent)' }} />
+          จ่ายจากเงินเหลือเดือนก่อน ไม่หักงบกินอยู่เดือนนี้
+        </label>
+      )}
       <label htmlFor="qa-note" className="small muted" style={{ display: 'block', marginTop: 14, fontSize: 13 }}>โน้ต ไม่ใส่ก็ได้</label>
       <input id="qa-note" className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === 'expense' ? 'เช่น ข้าวมันไก่หน้าออฟฟิศ' : 'เช่น ค่าจ้างงานพิเศษ'} style={{ marginTop: 4 }} />
       <button className="btn" onClick={save} style={{ marginTop: 18 }}>บันทึก{kind === 'expense' ? 'รายจ่าย' : 'รายรับ'}</button>

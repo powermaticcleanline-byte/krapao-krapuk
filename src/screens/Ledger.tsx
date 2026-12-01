@@ -152,7 +152,8 @@ export default function Ledger({ go }: { go: (r: Route) => void }) {
             <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 4 }}><span>{dd} {MONTHS_SHORT[mm - 1]}</span><span style={{ color: sum >= 0 ? 'var(--accent)' : undefined }}>{(sum >= 0 ? '+' : '−') + baht(Math.abs(sum))}</span></div>
             <div className="group" style={{ padding: '0 14px 0 16px' }}>
               {rows.map((t, i) => (
-                <EditField key={t.id} label={t.note} help={`${t.cat} ${whoName(s, t.who)}${t.kind === 'income' ? 'ได้รับ' : 'จ่าย'}${t.private ? ' ส่วนตัว' : ''}${t.source !== 'manual' ? ' อัตโนมัติ' : ''}`}
+                <EditField key={t.id} label={t.note} help={`${t.cat} ${whoName(s, t.who)}${t.kind === 'income' ? 'ได้รับ' : 'จ่าย'}${t.private ? ' ส่วนตัว' : ''}${t.source !== 'manual' ? ' อัตโนมัติ' : ''}${t.pot === 'prev' ? ' เงินเหลือเดือนก่อน' : t.pot === 'lump' ? ' เงินก้อนที่กันไว้' : ''}`}
+                  extra={t.kind === 'expense' && t.source === 'manual' && t.pot !== 'lump' ? <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minHeight: 36, cursor: 'pointer' }}><input type="checkbox" checked={t.pot === 'prev'} onChange={(e) => actions.setTxPot(t.id, e.target.checked ? 'prev' : undefined)} style={{ width: 18, height: 18, accentColor: 'var(--accent)' }} />จ่ายจากเงินเหลือเดือนก่อน</label> : undefined}
                   value={t.amount} prefix={t.kind === 'income' ? '+฿' : '−฿'} divider={i < rows.length - 1}
                   color={t.kind === 'income' ? 'var(--accent)' : undefined} lead={<KindDot income={t.kind === 'income'} />}
                   onSave={(n) => actions.editTxAmount(t.id, n)} onDelete={() => actions.deleteTx(t.id)} min={1} />

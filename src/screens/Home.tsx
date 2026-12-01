@@ -140,10 +140,11 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const dues = dueNow.reduce((a, i) => a + i.amount, 0)
   const envLeft = envelopes.reduce((a, b) => a + Math.max(0, b.amount - usedOf(b)), 0)
   const eat = Math.max(0, food.left)
-  const rest = inHand - dues - envLeft - eat
+  const rest = inHand - dues - envLeft - food.lumpUnpaid - eat
   const parts: { key: string; label: string; amt: number; color: string; go?: Route }[] = [
     { key: 'due', label: `ต้องจ่ายก่อนเงินเดือนรอบหน้า ${dueNow.length} รายการ`, amt: dues, color: 'var(--c-rose)' },
     ...(envelopes.length ? [{ key: 'env', label: `กันไว้${envelopes.map((b) => b.name).join(' ')}`, amt: envLeft, color: 'var(--c-sky)' }] : []),
+    ...(food.lumpUnpaid > 0 ? [{ key: 'lump', label: `กันไว้ ${food.lumps.filter((l) => !l.paid).map((l) => l.name).join(' ')}`, amt: food.lumpUnpaid, color: 'var(--c-sand)', go: 'daily' as Route }] : []),
     { key: 'eat', label: `กินอยู่ วันนี้ใช้ได้ ${baht(Math.max(0, daily.canUse))}`, amt: eat, color: 'var(--c-butter)', go: 'daily' },
     { key: 'rest', label: rest >= 0 ? 'เหลือไว้เก็บฉุกเฉินหรือโปะหนี้' : 'เงินไม่พอตามแผน', amt: rest, color: rest >= 0 ? 'var(--clover)' : 'var(--tomato)', go: 'plan' },
   ]

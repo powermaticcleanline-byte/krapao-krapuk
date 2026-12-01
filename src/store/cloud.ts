@@ -60,11 +60,11 @@ const goalFrom = (c: CloudCtx, r: any): Goal => ({
 
 const txRow = (c: CloudCtx, t: Tx) => ({
   id: t.id, household_id: c.householdId, user_id: toUid(c, t.who), happened_on: t.date, kind: t.kind, category: t.cat,
-  amount: t.amount, note: t.note, source: t.source, ref_id: t.refId ?? null, private: !!t.private
+  amount: t.amount, note: t.note, source: t.source, ref_id: t.refId ?? null, private: !!t.private, pot: t.pot ?? null
 })
 const txFrom = (c: CloudCtx, r: any): Tx => ({
   id: r.id, date: r.happened_on, kind: r.kind, cat: r.category, amount: num(r.amount), who: toWho(c, r.user_id) as Who,
-  note: r.note ?? '', source: r.source, refId: r.ref_id ?? undefined, private: r.private || undefined
+  note: r.note ?? '', source: r.source, refId: r.ref_id ?? undefined, private: r.private || undefined, pot: r.pot ?? undefined
 })
 
 const catRow = (c: CloudCtx, x: Category) => ({ id: x.id, household_id: c.householdId, name: x.name, kind: x.kind, color: x.color, budget: x.budget })

@@ -87,9 +87,9 @@ export function Confetti({ width = 340, height = 220 }: { width?: number; height
 }
 
 /** ค่าที่แก้ได้: แสดงเป็นตัวเลข ต้องกดดินสอก่อน แล้วบันทึกหรือยกเลิก */
-export function EditField({ label, help, value, prefix = '฿', suffix = '', onSave, onDelete, divider = true, min = 0, max, lead, color }: {
+export function EditField({ label, help, value, prefix = '฿', suffix = '', onSave, onDelete, divider = true, min = 0, max, lead, color, extra }: {
   label: string; help?: string; value: number; prefix?: string; suffix?: string; onSave: (n: number) => void; onDelete?: () => void; divider?: boolean; min?: number; max?: number
-  lead?: ReactNode; color?: string
+  lead?: ReactNode; color?: string; extra?: ReactNode
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -114,6 +114,7 @@ export function EditField({ label, help, value, prefix = '฿', suffix = '', onS
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: 14 }}>{label}</div>
         {help && !editing && <div className="small muted" style={{ lineHeight: 1.4 }}>{help}</div>}
+        {editing && extra}
       </div>
       {!editing ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

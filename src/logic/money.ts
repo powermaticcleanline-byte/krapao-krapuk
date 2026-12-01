@@ -113,7 +113,12 @@ export interface Rules {
   emergencyTarget?: number // เงินฉุกเฉินที่กันไว้ก่อนเริ่มโปะ
   expectedOt?: number // OT หรือรายได้เสริมที่คาดว่าจะได้ต่อเดือน (0 = คิดแบบปลอดภัย)
   windfalls?: Windfall[] // เงินพิเศษที่รู้ล่วงหน้า เช่น โบนัส
+  lumps?: Lump[] // เงินก้อนที่กันจากเงินกินอยู่ จ่ายครั้งเดียว เกลี่ยทั้งรอบ
 }
+
+/** เงินก้อนที่กันจากเงินกินอยู่ by = ชื่อคนจ่าย */
+export interface Lump { id: string; name: string; amount: number; date: string; by: string; paid?: boolean }
+export const lumpsIn = (lumps: Lump[] | undefined, start: string, end: string) => (lumps ?? []).filter((l) => l.date >= start && l.date <= end)
 
 export interface Windfall { id: string; month: string; amount: number; save: number; note: string }
 

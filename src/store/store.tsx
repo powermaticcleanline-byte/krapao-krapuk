@@ -18,6 +18,8 @@ export interface Tx {
   source: TxSource
   refId?: string
   private?: boolean
+  /** prev = จ่ายจากเงินเหลือเดือนก่อน, lump = ก้อนที่กันไว้แล้ว ทั้งสองแบบไม่หักงบกินอยู่ของรอบ */
+  pot?: 'prev' | 'lump'
 }
 
 export interface Snapshot { debtId: string; date: string; before: number; after: number }
@@ -237,6 +239,7 @@ function useAppStore(cloud?: CloudCtx) {
         update((st) => withTx(st, { ...tx, who: tx.who ?? st.actingAs, date: todayISO(), source: 'manual' }))
         say(`บันทึก${tx.kind === 'income' ? 'รายรับ' : 'รายจ่าย'} ฿${tx.amount.toLocaleString('en-US')} แล้ว`)
       },
+      setTxPot: (id: string, pot?: Tx['pot']) => update((st) => ({ ...st, txs: st.txs.map((t) => (t.id === id ? { ...t, pot } : t)) })),
       editTxAmount: (id: string, amount: number) => update((st) => {
         const tx = st.txs.find((t) => t.id === id)
         if (!tx) return st
