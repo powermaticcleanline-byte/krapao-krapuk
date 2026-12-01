@@ -146,6 +146,18 @@ export default function Home({ go }: { go: (r: Route) => void }) {
     { key: 'rest', label: rest >= 0 ? 'เหลือไว้เก็บฉุกเฉินหรือโปะหนี้' : 'เงินไม่พอตามแผน', amt: rest, color: rest >= 0 ? 'var(--clover)' : 'var(--tomato)', go: 'plan' },
   ]
 
+  const quickPay = (i: Item) => {
+    if (i.kind === 'debt') {
+      const d = s.debts.find((x) => x.id === i.id)
+      if (!d) return
+      const a = Math.min(i.amount, d.balance)
+      actions.payDebt(d.id, a)
+      celebrate(i.name, a, d.balance - a <= 0.5 ? 'ปิดหนี้ก้อนนี้ได้แล้ว ไซมัสภูมิใจมาก' : `ก้อนนี้เหลือ ${baht(d.balance - a)} กดผิด ลบได้ที่หน้ารายรับจ่าย`)
+    } else {
+      actions.payBill(i.id)
+      celebrate(i.name, i.amount, 'บันทึกเป็นรายจ่ายแล้ว กดผิด ลบได้ที่หน้ารายรับจ่าย')
+    }
+  }
   const celebrate = (name: string, amt: number, note: string) => { setOpen(null); setDone({ name, amt, note }); setJump((j) => j + 1) }
   const openDebt = open?.kind === 'debt' ? s.debts.find((d) => d.id === open.id) : undefined
   const openBill = open?.kind === 'bill' ? s.bills.find((b) => b.id === open.id) : undefined
@@ -218,8 +230,15 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </div>
       ) : (
         <>
-          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง 7 วันนี้', todo.filter((i) => i.state === 'due' && i.days >= 0 && i.days <= SOON)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
-            .filter(([, list]) => list.length).map(([title, list]) => <Group key={title} title={title}>{list.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>)}
+          {(() => {
+            const rowOf = (i: Item) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} onPay={i.state === 'due' ? () => quickPay(i) : undefined} />
+            const late = todo.filter((i) => i.state === 'due' && i.days < 0)
+            const now = todo.filter((i) => i.state === 'wait' || (i.state === 'due' && !i.nextMonth && i.day < 25 && i.days >= 0)).sort((x, y) => x.day - y.day)
+            return <>
+              {late.length > 0 && <Group title="เลยกำหนดแล้ว">{late.map(rowOf)}</Group>}
+              {now.length > 0 && <Group title="ต้องจ่ายก่อนเงินเดือนรอบหน้า">{now.map(rowOf)}</Group>}
+            </>
+          })()}
           {collect.length > 0 && (
             <Group title="รอเก็บเงินเพื่อน">
               {collect.map(({ b, owe, sum }) => (
@@ -234,13 +253,13 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             </Group>
           )}
           {(() => {
-            const rowOf = (i: Item) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />
-            const after = todo.filter((i) => i.state === 'due' && i.days > SOON)
+            const rowOf = (i: Item) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} onPay={i.state === 'due' ? () => quickPay(i) : undefined} />
+            const after = todo.filter((i) => i.state === 'due' && i.days >= 0 && (i.day >= 25 || i.nextMonth)).sort((x, y) => x.day - y.day)
             const yearly = laterBills.map((b): Item => ({ key: 'l' + b.id, kind: 'bill', id: b.id, brand: brandOf(b.name), name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }))
             const n = after.length + upcoming.length + yearly.length
             return (
               <div style={{ marginTop: 18 }}>
-                {n > 0 && <Fold label={`ยังไม่ถึงกำหนด ${n} รายการ`} total={hide ? '' : baht(after.reduce((x, i) => x + i.amount, 0))} open={showLater} onToggle={() => setShowLater(!showLater)} />}
+                {n > 0 && <Fold label={`จ่ายด้วยเงินเดือนรอบหน้า ${n} รายการ`} total={hide ? '' : baht(after.reduce((x, i) => x + i.amount, 0))} open={showLater} onToggle={() => setShowLater(!showLater)} />}
                 {showLater && (
                   <div>
                     {after.map(rowOf)}
@@ -320,24 +339,29 @@ function Sticker({ i, onMissing }: { i: Item; onMissing: () => void }) {
   )
 }
 
-function Row({ item: it, onClick, hide }: { item: Item; onClick: () => void; hide: boolean }) {
+function Row({ item: it, onClick, hide, onPay }: { item: Item; onClick: () => void; hide: boolean; onPay?: () => void }) {
   const [missing, setMissing] = useState(false)
   const i = missing ? { ...it, brand: undefined } : it
   const late = i.state === 'due' && i.days < 0
   return (
-    <button className="bill-row" onClick={onClick}>
-      {i.brand ? <Sticker i={i} onMissing={() => setMissing(true)} /> : <DateTag i={i} />}
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
-          {!i.brand && <Icon d={i.icon} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />}
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
+    <div className="bill-row">
+      <button onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 0, border: 0, background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', font: 'inherit' }}>
+        {i.brand ? <Sticker i={i} onMissing={() => setMissing(true)} /> : <DateTag i={i} />}
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
+            {!i.brand && <Icon d={i.icon} size={14} width={2} style={{ flex: 'none', opacity: 0.55 }} />}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</span>
+          </span>
+          <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45, marginTop: 1 }}>{i.note}</span>
         </span>
-        <span style={{ display: 'block', fontSize: 12, color: late ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45, marginTop: 1 }}>{i.note}</span>
+      </button>
+      <span style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+        <span className="fig" style={{ fontSize: 19, color: i.state === 'paid' ? 'var(--muted)' : 'var(--ink)', textDecoration: i.state === 'paid' ? 'line-through' : 'none', textDecorationThickness: 1.5 }}>
+          {hide ? '•••' : (i.state === 'wait' ? '~' : '') + baht(i.amount)}
+        </span>
+        {onPay && <button onClick={onPay} aria-label={`จ่าย${i.name}แล้ว`} style={{ minHeight: 34, padding: '0 14px', borderRadius: 17, border: 0, background: 'var(--accent)', color: 'var(--white)', fontSize: 13, fontWeight: 600, cursor: 'pointer', font: 'inherit' }}>จ่ายแล้ว</button>}
       </span>
-      <span className="fig" style={{ flex: 'none', fontSize: 19, color: i.state === 'paid' ? 'var(--muted)' : 'var(--ink)', textDecoration: i.state === 'paid' ? 'line-through' : 'none', textDecorationThickness: 1.5 }}>
-        {hide ? '•••' : (i.state === 'wait' ? '~' : '') + baht(i.amount)}
-      </span>
-    </button>
+    </div>
   )
 }
 
