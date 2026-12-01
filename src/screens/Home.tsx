@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { baht, useStore } from '../store/store'
+import { baht, useStore, visibleTxs } from '../store/store'
 import { billDueIn, billOurs, billPay, cycleOf, cycleRange, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
 import { MONTHS_LONG, MONTHS_SHORT, billMonthFor } from '../logic/dates'
 import { Confetti, EditField, EditText, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
@@ -52,8 +52,9 @@ type State = 'wait' | 'due' | 'paid' | 'next'
 interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; brand?: string; nextMonth?: boolean; amount: number; day: number; days: number; state: State; tint: string; icon: string; note: string }
 
 export default function Home({ go }: { go: (r: Route) => void }) {
-  const { s, plan } = useStore()
+  const { s, plan, actions } = useStore()
   const food = useLiving()
+  const [fixBal, setFixBal] = useState(false)
   const [open, setOpen] = useState<{ kind: 'debt' | 'bill'; id: string } | null>(null)
   const [showPaid, setShowPaid] = useState(false)
   const [showLater, setShowLater] = useState(false)
@@ -130,6 +131,21 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const [mood, say] = jump && done ? (['happy', `จ่าย${done.name}แล้ว เก่งมาก`] as const) : tips[tip % tips.length]
   const hide = s.reminders.hideHome
 
+  // เงินในมือเราสองคน = รายรับ − รายจ่าย ที่จดไว้ในรอบเงินเดือนนี้
+  const cycleTxs = visibleTxs(s).filter((t) => t.date >= cFrom && t.date <= cTo)
+  const inHand = cycleTxs.reduce((a, t) => a + (t.kind === 'income' ? t.amount : -t.amount), 0)
+  const dueNow = todo.filter((i) => !i.nextMonth && i.day < 25)
+  const dues = dueNow.reduce((a, i) => a + i.amount, 0)
+  const envLeft = envelopes.reduce((a, b) => a + Math.max(0, b.amount - usedOf(b)), 0)
+  const eat = Math.max(0, food.left)
+  const rest = inHand - dues - envLeft - eat
+  const parts: { key: string; label: string; amt: number; color: string; go?: Route }[] = [
+    { key: 'due', label: `ต้องจ่ายก่อนเงินเดือนรอบหน้า ${dueNow.length} รายการ`, amt: dues, color: 'var(--c-rose)' },
+    ...(envelopes.length ? [{ key: 'env', label: `กันไว้${envelopes.map((b) => b.name).join(' ')}`, amt: envLeft, color: 'var(--c-sky)' }] : []),
+    { key: 'eat', label: `กินอยู่ วันละ ${baht(food.perDay)}`, amt: eat, color: 'var(--c-butter)', go: 'ledger' },
+    { key: 'rest', label: rest >= 0 ? 'เหลือไว้เก็บฉุกเฉินหรือโปะหนี้' : 'เงินไม่พอตามแผน', amt: rest, color: rest >= 0 ? 'var(--clover)' : 'var(--tomato)', go: 'plan' },
+  ]
+
   const celebrate = (name: string, amt: number, note: string) => { setOpen(null); setDone({ name, amt, note }); setJump((j) => j + 1) }
   const openDebt = open?.kind === 'debt' ? s.debts.find((d) => d.id === open.id) : undefined
   const openBill = open?.kind === 'bill' ? s.bills.find((b) => b.id === open.id) : undefined
@@ -154,22 +170,39 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             <rect x="4" y="64" width="7" height="12" rx="2" transform="rotate(22 7 70)" style={{ fill: 'var(--confetti-1)' }} />
           </g>
         </svg>
-        <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 130px)' }}>
-          <div className="small muted" style={{ fontSize: 13 }}>{todo.some((i) => i.nextMonth) ? 'ช่วงนี้ต้องจ่ายอีก' : `${MONTHS_LONG[monthNo - 1]}ต้องจ่ายอีก`}</div>
-          <div className="fig" style={{ fontSize: 'clamp(30px, 10vw, 40px)', lineHeight: 1.15, whiteSpace: 'nowrap' }}>{hide ? '฿ • • • • •' : baht(left)}</div>
-          <span aria-hidden="true" style={{ display: 'flex', gap: 3, marginTop: 10 }}>
-            {Array.from({ length: 10 }, (_, k) => <Clover key={k} size={17} rotate={0} crayon={false} color={frac * 10 - k >= 0.5 ? 'var(--clover)' : 'var(--clover-off)'} />)}
-          </span>
-          <div style={{ fontSize: 12, marginTop: 6 }}>จ่ายแล้ว {hide ? '•••' : baht(paidAmt)} จาก {hide ? '•••' : baht(left + paidAmt)}</div>
+        <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 110px)' }}>
+          <div style={{ fontSize: 14 }}>เงินเราสองคนตอนนี้</div>
+          <div className="fig" style={{ fontSize: 'clamp(32px, 10.5vw, 42px)', lineHeight: 1.15, whiteSpace: 'nowrap', color: inHand < 0 ? 'var(--tomato)' : 'var(--ink)' }}>{hide ? '฿ • • • • •' : (inHand < 0 ? '−' : '') + baht(Math.abs(inHand))}</div>
+          <button onClick={() => setFixBal(true)} style={{ display: 'block', textAlign: 'left', border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3, font: 'inherit' }}>ปรับให้ตรงกับธนาคาร</button>
         </div>
-        <button onClick={() => { setTip((t) => t + 1); setDone(null); setJump((j) => j + 1) }} aria-label="จิ้มน้องไซมัส" style={{ position: 'absolute', right: -6, bottom: 0, width: 150, height: 196, border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
-          <img key={jump} className="mascot jump" src={SEAMUS[mood]} alt="" width={150} height={196} style={{ width: 150, height: 196, objectFit: 'contain', objectPosition: '50% 100%' }} />
+        {!hide && (
+          <div style={{ position: 'relative', zIndex: 2, marginTop: 16 }}>
+            <div aria-hidden="true" style={{ display: 'flex', gap: 3, height: 12 }}>
+              {parts.filter((p) => p.amt > 0).map((p) => <div key={p.key} style={{ flex: `${p.amt} 1 0`, borderRadius: 6, background: p.color, boxShadow: 'inset 0 0 0 1.5px rgba(74,52,40,.15)' }} />)}
+            </div>
+            <div style={{ marginTop: 8, borderRadius: 18, background: 'var(--surface)', padding: '4px 14px' }}>
+              {parts.map((p, k) => {
+                const body = <>
+                  <span style={{ width: 12, height: 12, borderRadius: 6, background: p.color, flex: 'none', boxShadow: 'inset 0 0 0 1.5px rgba(74,52,40,.15)' }} />
+                  <span style={{ flex: 1, textAlign: 'left' }}>{p.label}</span>
+                  <span className="fig" style={{ fontSize: 17, color: p.amt < 0 ? 'var(--tomato)' : undefined }}>{(p.amt < 0 ? '−' : '') + baht(Math.abs(p.amt))}</span>
+                  {p.go && <Icon d={ICON.chev} size={12} />}
+                </>
+                const st: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, fontSize: 14, borderTop: k ? '1px dashed var(--hair)' : 0, color: 'var(--ink)' }
+                return p.go
+                  ? <button key={p.key} onClick={() => go(p.go!)} style={{ ...st, border: 0, borderTop: st.borderTop, background: 'transparent', padding: 0, cursor: 'pointer', font: 'inherit' }}>{body}</button>
+                  : <div key={p.key} style={st}>{body}</div>
+              })}
+            </div>
+          </div>
+        )}
+        <button onClick={() => { setTip((t) => t + 1); setDone(null); setJump((j) => j + 1) }} aria-label="จิ้มน้องไซมัส" style={{ position: 'absolute', right: -6, top: -34, width: 120, height: 156, border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
+          <img key={jump} className="mascot jump" src={SEAMUS[mood]} alt="" width={120} height={156} style={{ width: 120, height: 156, objectFit: 'contain', objectPosition: '50% 100%' }} />
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
-        <Shortcut tint="var(--c-butter)" label="เงินกินอยู่เหลือ" value={hide ? '•••' : baht(food.left)} sub={hide ? '' : `วันละ ${baht(food.perDay)}`} onClick={() => go('ledger')} />
-        <Shortcut tint="var(--c-sky)" label="หนี้ทั้งหมด" value={hide ? '•••' : baht(debtTotal)} sub={`ปลดแล้ว ${Math.round(freed * 100)}% ดูแผน`} onClick={() => go('plan')} />
+      <div style={{ marginTop: 10 }}>
+        <Shortcut tint="var(--c-sand)" label="หนี้ทั้งหมด" value={hide ? '•••' : baht(debtTotal)} sub={`ปลดแล้ว ${Math.round(freed * 100)}% ดูแผนปลดหนี้`} onClick={() => go('plan')} />
       </div>
 
       {cloudEnabled && !billsReady && <SetupNotice />}
@@ -227,6 +260,12 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         paid={paidSum('debt', openDebt.id)} should={line(openDebt)?.shouldPay ?? minPayment(openDebt)} extra={line(openDebt)?.extra ?? 0}
         onClose={() => setOpen(null)} onPaid={celebrate} />}
       {openBill && <BillSheet b={openBill} used={usedOf(openBill)} month={month} due={billDueIn(openBill, monthNo)} paid={paidSum('recurring', openBill.id)} onClose={() => setOpen(null)} onPaid={celebrate} />}
+
+      {fixBal && <FixBalance inHand={inHand} onClose={() => setFixBal(false)} onSave={(real) => {
+        const diff = Math.round((real - inHand) * 100) / 100
+        if (diff) actions.addTx({ kind: diff > 0 ? 'income' : 'expense', cat: 'อื่นๆ', amount: Math.abs(diff), note: diff > 0 ? 'ปรับยอดให้ตรงกับธนาคาร' : 'ใช้ไปแต่ไม่ได้จด (ปรับยอดให้ตรงกับธนาคาร)' })
+        setFixBal(false)
+      }} />}
 
       {done && (
         <Sheet title="จ่ายสำเร็จ" onClose={() => setDone(null)}>
@@ -305,7 +344,7 @@ function Row({ item: it, onClick, hide }: { item: Item; onClick: () => void; hid
 /** เส้นเดือน: เหรียญปักตามวันครบกำหนด เห็นทันทีว่าช่วงไหนจ่ายหนัก */
 function Shortcut({ tint, label, value, sub, onClick }: { tint: string; label: string; value: string; sub: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} style={{ display: 'block', textAlign: 'left', minHeight: 76, padding: '12px 14px', border: 0, borderRadius: 22, background: tint, color: 'var(--ink)', cursor: 'pointer', font: 'inherit' }}>
+    <button onClick={onClick} style={{ display: 'block', width: '100%', textAlign: 'left', minHeight: 76, padding: '12px 14px', border: 0, borderRadius: 22, background: tint, color: 'var(--ink)', cursor: 'pointer', font: 'inherit' }}>
       <div style={{ fontSize: 12 }}>{label}</div>
       <div className="fig" style={{ fontSize: 21, lineHeight: 1.25 }}>{value}</div>
       <div style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 2 }}>{sub}<Icon d={ICON.chev} size={12} /></div>
@@ -324,6 +363,20 @@ function Fold({ label, total, open, onToggle }: { label: string; total: string; 
 }
 
 const btn = (bg: string, fg: string): CSSProperties => ({ flex: 1, minHeight: 48, borderRadius: 24, border: 0, background: bg, color: fg, fontSize: 15, fontWeight: 600, cursor: 'pointer', padding: '0 14px' })
+
+function FixBalance({ inHand, onClose, onSave }: { inHand: number; onClose: () => void; onSave: (n: number) => void }) {
+  const [v, setV] = useState('')
+  const n = Number(v)
+  const diff = v === '' ? 0 : n - inHand
+  return (
+    <Sheet title="ปรับยอดให้ตรงกับธนาคาร" onClose={onClose}>
+      <p style={{ fontSize: 14, margin: '0 0 6px' }}>เปิดแอปธนาคารของทั้งสองคน แล้วใส่ยอดรวมกัน ในแอปตอนนี้คิดได้ <span className="fig">{baht(inHand)}</span></p>
+      <NumInput label="เงินในธนาคารรวมกันจริง" value={v} onChange={setV} />
+      {v !== '' && diff !== 0 && <p className="small" style={{ margin: '10px 0 0' }}>{diff < 0 ? `น้อยกว่าในแอป ${baht(-diff)} จะจดเป็นรายจ่ายที่ลืมจด` : `มากกว่าในแอป ${baht(diff)} จะจดเป็นรายรับเพิ่ม`}</p>}
+      <button className="btn" disabled={v === '' || !(n >= 0)} onClick={() => onSave(n)} style={{ marginTop: 14, width: '100%' }}>บันทึกยอด</button>
+    </Sheet>
+  )
+}
 
 function NumInput({ label, value, onChange, suffix = '฿' }: { label: string; value: string; onChange: (v: string) => void; suffix?: string }) {
   return (
