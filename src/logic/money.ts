@@ -325,6 +325,7 @@ export interface ProjMonth {
   income: number
   fixed: number // บิลประจำส่วนของเรา
   living: number
+  spent: number // จ่ายไปแล้วก่อนวันนี้ในรอบนี้
   mins: number // จ่ายหนี้ตามงวดและขั้นต่ำ
   extra: number // โปะเพิ่ม
   saved: number // เข้าเงินฉุกเฉินเดือนนี้
@@ -341,6 +342,7 @@ export function projectPlan(o: {
   windfalls: Windfall[]; method: PayoffMethod; start: string; paidDebts: Set<string>; paidBills: Set<string>; maxMonths?: number
   extraFirst?: number // OT และเงินพิเศษที่จดแล้วในรอบนี้
   monthlyExtra?: number // OT ที่คาดว่าจะได้ทุกเดือน
+  spentFirst?: number // หนี้และบิลที่จ่ายไปแล้วในรอบแรก (จ่ายจากเงินเดือนรอบเดียวกัน)
 }): Projection {
   const ds = o.debts.filter(isOpen).map((d) => ({ ...d }))
   const months: ProjMonth[] = []
@@ -365,7 +367,10 @@ export function projectPlan(o: {
       mins += p
       pays.set(d.id, p)
     }
-    let cash = income - fixed - o.living - mins
+    let cash = income - fixed - mins - (i === 0 ? o.spentFirst ?? 0 : 0)
+    // รอบแรกเงินส่วนหนึ่งจ่ายไปแล้ว ค่ากินอยู่ใช้เท่าที่เหลือจริง ไม่ฝืนตามงบ
+    const living = i === 0 ? Math.max(0, Math.min(o.living, cash)) : o.living
+    cash -= living
     const short = cash < 0 ? -cash : 0
     let saved = 0
     if (cash > 0) {
@@ -392,7 +397,7 @@ export function projectPlan(o: {
     for (const d of ds) if (d.balance <= 0.5 && d.balance !== -1) { if (pays.has(d.id)) closed.push(d.name); d.balance = -1 }
     for (const d of ds) if (d.balance === -1) d.balance = 0
     months.push({
-      month: ym, income: round(income), fixed: round(fixed), living: o.living, mins: round(mins), extra: round(extra), saved: round(saved), fund: round(fund), short: round(short),
+      month: ym, income: round(income), fixed: round(fixed), living: round(living), spent: i === 0 ? round(o.spentFirst ?? 0) : 0, mins: round(mins), extra: round(extra), saved: round(saved), fund: round(fund), short: round(short),
       balance: round(ds.reduce((a, d) => a + Math.max(0, d.balance), 0)), closed,
       pays: ds.filter((d) => pays.has(d.id)).map((d) => ({ id: d.id, name: d.name, amount: round(pays.get(d.id)!) }))
     })

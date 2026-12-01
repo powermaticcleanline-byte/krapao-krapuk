@@ -32,12 +32,14 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
     // OT และเงินพิเศษที่จดในรายรับจ่ายรอบนี้ (ไม่นับเงินเดือน และเงินที่เพื่อนคืนค่าบิล)
     const extras = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat !== 'เงินเดือน' && (t.source === 'manual' || t.source === 'bonus'))
     const extraFirst = extras.reduce((a, t) => a + t.amount, 0)
+    // หนี้และบิลที่จ่ายไปแล้วในรอบนี้ ใช้เงินจากเงินเดือนรอบเดียวกัน
+    const spentFirst = s.txs.filter((t) => t.kind === 'expense' && inCycle(t.date) && (t.source === 'debt' || t.source === 'recurring' || t.cat === 'จ่ายหนี้')).reduce((a, t) => a + t.amount, 0)
     // โบนัสที่จดผ่านหน้าเงินพิเศษเข้าแล้ว ไม่ต้องนับเงินพิเศษที่วางแผนไว้ของรอบนี้ซ้ำ
     const gotBonus = extras.some((t) => t.source === 'bonus')
     const wfs = gotBonus ? windfalls.filter((w) => w.month !== start) : windfalls
     return { extraFirst, ...projectPlan({
       debts: s.debts.filter((d) => !(d.owner === other && d.visibility === 'hidden')), bills: s.bills, income: gross - deductions, living,
-      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt
+      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt, spentFirst
     }) }
   }, [s.debts, s.bills, s.txs, s.goals, gross, deductions, living, target, windfalls, expectedOt, r.method, start, other])
 
@@ -156,7 +158,7 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
       <h2 className="h2" style={{ fontSize: 18, margin: '24px 0 4px' }}>ทีละเดือน</h2>
       <p className="small muted" style={{ margin: '0 0 4px' }}>แตะเดือนเพื่อดูว่าต้องจ่ายเจ้าไหนเท่าไหร่ เดือนแรกนับเฉพาะที่ยังไม่ได้จ่าย</p>
       <div>
-        {proj.months.map((m) => <MonthRow key={m.month} m={m} bills={s.bills} open={open === m.month} onToggle={() => setOpen(open === m.month ? null : m.month)} />)}
+        {proj.months.map((m) => <MonthRow key={m.month} m={m} bills={s.bills} liv={living} open={open === m.month} onToggle={() => setOpen(open === m.month ? null : m.month)} />)}
       </div>
     </div>
   )
@@ -200,7 +202,7 @@ function BalanceBars({ months, max }: { months: ProjMonth[]; max: number }) {
   )
 }
 
-function MonthRow({ m, open, onToggle, bills }: { m: ProjMonth; open: boolean; onToggle: () => void; bills: import('../logic/money').Bill[] }) {
+function MonthRow({ m, open, onToggle, bills, liv }: { m: ProjMonth; open: boolean; onToggle: () => void; bills: import('../logic/money').Bill[]; liv: number }) {
   const [y, mo] = m.month.split('-').map(Number)
   const line = (label: string, v: number, strong = false) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '3px 0', fontWeight: strong ? 600 : 400 }}><span>{label}</span><span className="fig">{baht(v)}</span></div>
@@ -215,6 +217,7 @@ function MonthRow({ m, open, onToggle, bills }: { m: ProjMonth; open: boolean; o
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>จ่ายหนี้ {baht(m.mins + m.extra)}</span>
           <span style={{ display: 'block', fontSize: 12, color: m.short > 0 ? 'var(--tomato)' : 'var(--muted)', lineHeight: 1.45 }}>
+            {m.living < liv && m.short === 0 ? `เดือนนี้เหลือกินอยู่ ${baht(m.living)} (วันละ ${baht(Math.round(m.living / 30))}) ` : ''}
             {m.short > 0 ? `เงินไม่พอ ขาด ${baht(m.short)}` : m.extra > 0 ? `โปะเพิ่ม ${baht(m.extra)}` : 'จ่ายตามงวดและขั้นต่ำ'}
             {m.saved > 0 ? ` เติมเงินฉุกเฉิน ${baht(m.saved)} รวมเป็น ${baht(m.fund)}` : m.fund > 0 ? ` เงินฉุกเฉินยังอยู่ ${baht(m.fund)}` : ''}
           </span>
@@ -234,6 +237,7 @@ function MonthRow({ m, open, onToggle, bills }: { m: ProjMonth; open: boolean; o
         <div style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 18, background: 'var(--surface)' }}>
           {line('รายได้', m.income)}
           {bills.filter((b) => billDueIn(b, Number(m.month.slice(5)))).map((b) => <div key={b.id}>{line(b.name, -billOurs(b))}</div>)}
+          {m.spent > 0 && line('จ่ายไปแล้วรอบนี้', -m.spent)}
           {line('กินอยู่', -m.living)}
           {m.saved > 0 && line('เติมเงินฉุกเฉิน', -m.saved)}
           <div style={{ borderTop: '1px solid var(--hair)', margin: '6px 0' }} />

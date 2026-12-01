@@ -137,7 +137,8 @@ describe('แผนปลดหนี้รายเดือน', () => {
   })
   it('เงินไม่พอจ่ายขั้นต่ำ บอกว่าขาดเท่าไหร่', () => {
     const p = projectPlan({ debts: [debt('a', 3000, 0, 1000)], bills: [], income: 1500, living: 1000, emergencyTarget: 0, emergencySaved: 0, windfalls: [], method: 'avalanche', start: '2027-01', paidDebts: new Set(), paidBills: new Set() })
-    expect(p.months[0].short).toBe(500)
+    expect(p.months[0].living).toBe(500) // รอบแรกกินอยู่เท่าที่เหลือ
+    expect(p.months[1].short).toBe(500)
   })
   it('รอบเงินเดือน', () => {
     expect(cycleOf(new Date(2026, 10, 30))).toBe('2026-12')
