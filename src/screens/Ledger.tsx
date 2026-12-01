@@ -2,19 +2,24 @@ import { useMemo, useState } from 'react'
 import { baht, useStore, visibleTxs, whoName, EXPENSE_CATS } from '../store/store'
 import { EditField, Header, Icon, ICON, SEAMUS, sparkPath, Clover } from '../components/ui'
 import { MONTHS_SHORT, monthLabel } from '../logic/dates'
+import { cycleOf, cycleRange } from '../logic/money'
 
 type Filter = 'all' | 'income' | 'expense'
 
 export default function Ledger() {
   const { s, actions } = useStore()
   const txs = visibleTxs(s)
-  const thisMonth = new Date().toISOString().slice(0, 7)
-  const months = useMemo(() => [...new Set([thisMonth, ...txs.map((t) => t.date.slice(0, 7))])].sort(), [txs, thisMonth])
+  // นับตามรอบเงินเดือน 25 ถึง 24 เงินเดือนปลายเดือนกับของที่จ่ายจากเงินนั้นอยู่รอบเดียวกัน
+  const cyc = (iso: string) => cycleOf(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))))
+  const thisMonth = cycleOf(new Date())
+  const months = useMemo(() => [...new Set([thisMonth, ...txs.map((t) => cyc(t.date))])].sort(), [txs, thisMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const [mi, setMi] = useState(months.indexOf(thisMonth))
   const [filter, setFilter] = useState<Filter>('all')
   const ym = months[Math.min(mi, months.length - 1)]
   const [y, m] = ym.split('-').map(Number)
-  const list = txs.filter((t) => t.date.startsWith(ym))
+  const list = txs.filter((t) => cyc(t.date) === ym)
+  const [from, to] = cycleRange(ym)
+  const short = (iso: string) => `${Number(iso.slice(8))} ${MONTHS_SHORT[Number(iso.slice(5, 7)) - 1]}`
   const inc = list.filter((t) => t.kind === 'income').reduce((a, t) => a + t.amount, 0)
   const exp = list.filter((t) => t.kind === 'expense').reduce((a, t) => a + t.amount, 0)
   const net = inc - exp
@@ -30,7 +35,10 @@ export default function Ledger() {
       <Header title={<>รายรับรายจ่าย <Clover size={20} /></>} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
         <button className="icon-btn" onClick={() => setMi(Math.max(0, mi - 1))} disabled={mi === 0} aria-label="เดือนก่อน" style={{ opacity: mi === 0 ? .3 : 1 }}><Icon d={ICON.back} /></button>
-        <div className="h2">{monthLabel(y, m - 1)}</div>
+        <div style={{ textAlign: 'center' }}>
+          <div className="h2">รอบ{monthLabel(y, m - 1)}</div>
+          <div className="small muted">{short(from)} ถึง {short(to)}</div>
+        </div>
         <button className="icon-btn" onClick={() => setMi(Math.min(months.length - 1, mi + 1))} disabled={mi >= months.length - 1} aria-label="เดือนถัดไป" style={{ opacity: mi >= months.length - 1 ? .3 : 1 }}><Icon d={ICON.chev} /></button>
       </div>
 
