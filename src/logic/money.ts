@@ -343,6 +343,7 @@ export function projectPlan(o: {
   extraFirst?: number // OT และเงินพิเศษที่จดแล้วในรอบนี้
   monthlyExtra?: number // OT ที่คาดว่าจะได้ทุกเดือน
   spentFirst?: number // หนี้และบิลที่จ่ายไปแล้วในรอบแรก (จ่ายจากเงินเดือนรอบเดียวกัน)
+  incomeFirst?: number // เงินเดือนที่เข้าจริงในรอบแรก ถ้าจดแล้วใช้ตัวนี้แทนฐานเงินเดือน
 }): Projection {
   const ds = o.debts.filter(isOpen).map((d) => ({ ...d }))
   const months: ProjMonth[] = []
@@ -352,7 +353,8 @@ export function projectPlan(o: {
     const monthNo = Number(ym.slice(5))
     const wf = o.windfalls.filter((w) => w.month === ym)
     const ot = i === 0 ? Math.max(o.extraFirst ?? 0, o.monthlyExtra ?? 0) : o.monthlyExtra ?? 0
-    const income = o.income + ot + wf.reduce((a, w) => a + w.amount, 0)
+    const base = i === 0 && (o.incomeFirst ?? 0) > 0 ? o.incomeFirst! : o.income
+    const income = base + ot + wf.reduce((a, w) => a + w.amount, 0)
     const fixed = o.bills.filter((b) => billDueIn(b, monthNo) && !(i === 0 && o.paidBills.has(b.id))).reduce((a, b) => a + billOurs(b), 0)
     const pays = new Map<string, number>()
     let mins = 0

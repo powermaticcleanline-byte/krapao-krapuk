@@ -33,13 +33,14 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
     const extras = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat !== 'เงินเดือน' && (t.source === 'manual' || t.source === 'bonus'))
     const extraFirst = extras.reduce((a, t) => a + t.amount, 0)
     // หนี้และบิลที่จ่ายไปแล้วในรอบนี้ ใช้เงินจากเงินเดือนรอบเดียวกัน
+    const incomeFirst = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat === 'เงินเดือน').reduce((a, t) => a + t.amount, 0)
     const spentFirst = s.txs.filter((t) => t.kind === 'expense' && inCycle(t.date) && (t.source === 'debt' || t.source === 'recurring' || t.cat === 'จ่ายหนี้')).reduce((a, t) => a + t.amount, 0)
     // โบนัสที่จดผ่านหน้าเงินพิเศษเข้าแล้ว ไม่ต้องนับเงินพิเศษที่วางแผนไว้ของรอบนี้ซ้ำ
     const gotBonus = extras.some((t) => t.source === 'bonus')
     const wfs = gotBonus ? windfalls.filter((w) => w.month !== start) : windfalls
     return { extraFirst, ...projectPlan({
       debts: s.debts.filter((d) => !(d.owner === other && d.visibility === 'hidden')), bills: s.bills, income: gross - deductions, living,
-      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt, spentFirst
+      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt, spentFirst, incomeFirst
     }) }
   }, [s.debts, s.bills, s.txs, s.goals, gross, deductions, living, target, windfalls, expectedOt, r.method, start, other])
 
@@ -118,7 +119,7 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
             <span className="fig" style={{ fontSize: 18 }}>{baht(proj.extraFirst)}</span>
           </div>
         )}
-        <EditField label="หักประกันสังคม ภาษี" help="รวมสองคนต่อเดือน" value={deductions} onSave={(n) => actions.setRules({ deductions: n })} />
+        <EditField label="หักประกันสังคม ภาษี" help="ใส่ 0 ถ้าเงินเดือนที่ใส่ไว้เป็นยอดที่เข้าจริงแล้ว" value={deductions} onSave={(n) => actions.setRules({ deductions: n })} />
         <EditField label="กินอยู่ต่อเดือน" help={`รวมค่าน้ำไฟ ประมาณวันละ ${baht(Math.round(living / 30))} สำหรับสองคน`} value={living} onSave={(n) => actions.setRules({ living: n })} />
         <EditField label="เงินฉุกเฉินที่กันไว้ก่อน" help="เก็บให้ถึงยอดนี้ก่อน แล้วค่อยโปะหนี้" value={target} divider={false} onSave={(n) => actions.setRules({ emergencyTarget: n })} />
       </div>
