@@ -56,6 +56,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const food = useLiving()
   const [open, setOpen] = useState<{ kind: 'debt' | 'bill'; id: string } | null>(null)
   const [showPaid, setShowPaid] = useState(false)
+  const [showLater, setShowLater] = useState(false)
   const [tip, setTip] = useState(0)
   const [jump, setJump] = useState(0)
   const [done, setDone] = useState<{ name: string; amt: number; note: string } | null>(null)
@@ -143,7 +144,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </button>
       </div>
 
-      <div style={{ position: 'relative', marginTop: 46, minHeight: 168, borderRadius: 28, backgroundColor: 'var(--c-mint)', backgroundImage: 'radial-gradient(var(--dot) 1.6px, transparent 1.8px)', backgroundSize: '14px 14px', padding: '18px 20px' }}>
+      <div style={{ position: 'relative', marginTop: 46, minHeight: 150, borderRadius: 28, backgroundColor: 'var(--c-mint)', backgroundImage: 'radial-gradient(var(--dot) 1.6px, transparent 1.8px)', backgroundSize: '14px 14px', padding: '18px 20px' }}>
         <div role="status" key={say} style={{ position: 'absolute', left: 20, top: -36, maxWidth: 'calc(100% - 170px)', padding: '7px 12px', borderRadius: '16px 16px 16px 4px', background: 'var(--surface)', boxShadow: '0 4px 14px rgba(74,52,40,.1)', fontSize: 12, lineHeight: 1.5, animation: 'fade .35s' }}>{say}</div>
         <svg aria-hidden="true" width="140" height="200" viewBox="0 0 140 200" style={{ position: 'absolute', right: 0, top: -40, pointerEvents: 'none', overflow: 'visible' }}>
           <g filter="url(#crayon)">
@@ -160,23 +161,18 @@ export default function Home({ go }: { go: (r: Route) => void }) {
             {Array.from({ length: 10 }, (_, k) => <Clover key={k} size={17} rotate={0} crayon={false} color={frac * 10 - k >= 0.5 ? 'var(--clover)' : 'var(--clover-off)'} />)}
           </span>
           <div style={{ fontSize: 12, marginTop: 6 }}>จ่ายแล้ว {hide ? '•••' : baht(paidAmt)} จาก {hide ? '•••' : baht(left + paidAmt)}</div>
-          <button onClick={() => go('journey')} style={{ display: 'block', marginTop: 6, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
-            หนี้ทั้งหมด {hide ? '•••' : baht(debtTotal)} ปลดแล้ว {Math.round(freed * 100)}%
-          </button>
-          <button onClick={() => go('ledger')} style={{ display: 'block', marginTop: 4, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
-            เงินกินอยู่เหลือ {hide ? '•••' : baht(food.left)} วันละ {hide ? '•••' : baht(food.perDay)}
-          </button>
-          <button onClick={() => go('plan')} style={{ display: 'block', border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
-            ดูแผนปลดหนี้ทีละเดือน
-          </button>
         </div>
         <button onClick={() => { setTip((t) => t + 1); setDone(null); setJump((j) => j + 1) }} aria-label="จิ้มน้องไซมัส" style={{ position: 'absolute', right: -6, bottom: 0, width: 150, height: 196, border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
           <img key={jump} className="mascot jump" src={SEAMUS[mood]} alt="" width={150} height={196} style={{ width: 150, height: 196, objectFit: 'contain', objectPosition: '50% 100%' }} />
         </button>
       </div>
 
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
+        <Shortcut tint="var(--c-butter)" label="เงินกินอยู่เหลือ" value={hide ? '•••' : baht(food.left)} sub={hide ? '' : `วันละ ${baht(food.perDay)}`} onClick={() => go('ledger')} />
+        <Shortcut tint="var(--c-sky)" label="หนี้ทั้งหมด" value={hide ? '•••' : baht(debtTotal)} sub={`ปลดแล้ว ${Math.round(freed * 100)}% ดูแผน`} onClick={() => go('plan')} />
+      </div>
+
       {cloudEnabled && !billsReady && <SetupNotice />}
-      {todo.length + paid.length > 0 && <MonthLine items={items.filter((i) => i.state !== 'next' && !i.nextMonth)} />}
 
       {items.length === 0 && collect.length === 0 ? (
         <div style={{ textAlign: 'center', marginTop: 32 }}>
@@ -189,7 +185,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         </div>
       ) : (
         <>
-          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง 7 วันนี้', todo.filter((i) => i.state === 'due' && i.days >= 0 && i.days <= SOON)], ['หลังจากนั้น', todo.filter((i) => i.state === 'due' && i.days > SOON)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
+          {([['เลยกำหนดแล้ว', todo.filter((i) => i.state === 'due' && i.days < 0)], ['ใกล้ถึง 7 วันนี้', todo.filter((i) => i.state === 'due' && i.days >= 0 && i.days <= SOON)], ['รอบิลเดือนนี้', todo.filter((i) => i.state === 'wait')]] as [string, Item[]][])
             .filter(([, list]) => list.length).map(([title, list]) => <Group key={title} title={title}>{list.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>)}
           {collect.length > 0 && (
             <Group title="รอเก็บเงินเพื่อน">
@@ -199,29 +195,31 @@ export default function Home({ go }: { go: (r: Route) => void }) {
               ))}
             </Group>
           )}
-          {paid.length > 0 && (
-            <div style={{ marginTop: 18 }}>
-              <button onClick={() => setShowPaid(!showPaid)} aria-expanded={showPaid} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 44, border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}>
-                จ่ายแล้ว {paid.length} รายการ
-                <Icon d={ICON.chev} size={14} style={{ transform: `rotate(${showPaid ? 90 : 0}deg)`, transition: 'transform .2s' }} />
-              </button>
-              {showPaid && <div>{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
-            </div>
-          )}
           {envelopes.length > 0 && (
             <Group title="เงินกันไว้ใช้รอบนี้">
               {envelopes.map((b) => <Envelope key={b.id} b={b} used={usedOf(b)} onClick={() => setOpen({ kind: 'bill', id: b.id })} />)}
             </Group>
           )}
-          {upcoming.length > 0 && <Group title="เดือนหน้า">{upcoming.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
-          {laterBills.length > 0 && (
-            <Group title="รายปี ยังไม่ถึงรอบ">
-              {laterBills.map((b) => (
-                <Row key={'l' + b.id} hide={hide} onClick={() => setOpen({ kind: 'bill', id: b.id })}
-                  item={{ key: 'l' + b.id, kind: 'bill', id: b.id, brand: brandOf(b.name), name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }} />
-              ))}
-            </Group>
-          )}
+          {(() => {
+            const rowOf = (i: Item) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />
+            const after = todo.filter((i) => i.state === 'due' && i.days > SOON)
+            const yearly = laterBills.map((b): Item => ({ key: 'l' + b.id, kind: 'bill', id: b.id, brand: brandOf(b.name), name: b.name, amount: billPay(b), day: b.dueDay, days: 99, state: 'due', tint: 'var(--hair)', icon: b.kind === 'sub' ? ICON.play : ICON.wifi, note: `จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]} วันที่ ${b.dueDay}` }))
+            const n = after.length + upcoming.length + yearly.length
+            return (
+              <div style={{ marginTop: 18 }}>
+                {n > 0 && <Fold label={`ยังไม่ถึงกำหนด ${n} รายการ`} total={hide ? '' : baht(after.reduce((x, i) => x + i.amount, 0))} open={showLater} onToggle={() => setShowLater(!showLater)} />}
+                {showLater && (
+                  <div>
+                    {after.map(rowOf)}
+                    {upcoming.length > 0 && <Group title="เดือนหน้า">{upcoming.map(rowOf)}</Group>}
+                    {yearly.length > 0 && <Group title="รายปี">{yearly.map(rowOf)}</Group>}
+                  </div>
+                )}
+                {paid.length > 0 && <Fold label={`จ่ายแล้ว ${paid.length} รายการ`} total={hide ? '' : baht(paidAmt)} open={showPaid} onToggle={() => setShowPaid(!showPaid)} />}
+                {showPaid && <div>{paid.map(rowOf)}</div>}
+              </div>
+            )
+          })()}
         </>
       )}
 
@@ -305,32 +303,23 @@ function Row({ item: it, onClick, hide }: { item: Item; onClick: () => void; hid
 }
 
 /** เส้นเดือน: เหรียญปักตามวันครบกำหนด เห็นทันทีว่าช่วงไหนจ่ายหนัก */
-function MonthLine({ items }: { items: Item[] }) {
-  const t = today()
-  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()
-  const W = 340, x = (d: number) => 14 + (Math.min(d, last) - 1) * ((W - 28) / (last - 1))
-  const stack: Record<number, number> = {}
-  const fill = (i: Item) => (i.state === 'paid' ? 'var(--clover)' : i.state === 'wait' ? 'var(--bg)' : i.days < 0 ? 'var(--tomato)' : 'var(--coin)')
-  const ty = t.getDate()
+function Shortcut({ tint, label, value, sub, onClick }: { tint: string; label: string; value: string; sub: string; onClick: () => void }) {
   return (
-    <svg viewBox={`0 0 ${W} 84`} width="100%" role="img" aria-label={`เดือนนี้มี ${items.length} รายการ วันนี้วันที่ ${ty}`} style={{ display: 'block', marginTop: 14, overflow: 'visible' }}>
-      <path d={`M8 58 C ${W * 0.3} 54, ${W * 0.6} 62, ${W - 8} 57`} fill="none" stroke="var(--ink)" strokeOpacity=".28" strokeWidth="2.5" strokeLinecap="round" filter="url(#crayon)" />
-      {[1, 15, last].map((d) => <text key={d} x={x(d)} y={80} textAnchor="middle" style={{ font: '11px var(--text)', fill: 'var(--muted)' }}>{d}</text>)}
-      <g transform={`translate(${x(ty)} 58)`}>
-        <path d="M0 4 L-6 14 L6 14 Z" style={{ fill: 'var(--pig)' }} />
-        <text y={-50} textAnchor="middle" style={{ font: '11px var(--text)', fill: 'var(--muted)' }}>วันนี้</text>
-        <line y1={-44} y2={-2} stroke="var(--pig)" strokeWidth="2" strokeDasharray="2 4" strokeLinecap="round" />
-      </g>
-      {items.filter((i) => i.day > 0).sort((a, b) => a.day - b.day).map((i) => {
-        const k = (stack[i.day] = (stack[i.day] ?? -1) + 1)
-        return (
-          <g key={i.key} transform={`translate(${x(i.day)} ${48 - k * 15})`}>
-            <circle r="7.5" style={{ fill: fill(i), stroke: i.state === 'wait' ? 'var(--coin)' : 'var(--bg)', strokeWidth: i.state === 'wait' ? 2 : 2.5, strokeDasharray: i.state === 'wait' ? '3 2.4' : undefined }} />
-            {i.state === 'paid' && <path d="M-3.2 0.2 L-0.8 2.6 L3.4 -2.2" fill="none" stroke="var(--white)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
-          </g>
-        )
-      })}
-    </svg>
+    <button onClick={onClick} style={{ display: 'block', textAlign: 'left', minHeight: 76, padding: '12px 14px', border: 0, borderRadius: 22, background: tint, color: 'var(--ink)', cursor: 'pointer', font: 'inherit' }}>
+      <div style={{ fontSize: 12 }}>{label}</div>
+      <div className="fig" style={{ fontSize: 21, lineHeight: 1.25 }}>{value}</div>
+      <div style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 2 }}>{sub}<Icon d={ICON.chev} size={12} /></div>
+    </button>
+  )
+}
+
+function Fold({ label, total, open, onToggle }: { label: string; total: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button onClick={onToggle} aria-expanded={open} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 6, minHeight: 48, border: 0, borderTop: '1px dashed var(--hair)', background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--muted)', fontSize: 14, font: 'inherit' }}>
+      <span style={{ flex: 1, textAlign: 'left' }}>{label}</span>
+      {total && <span className="fig">{total}</span>}
+      <Icon d={ICON.chev} size={14} style={{ transform: `rotate(${open ? 90 : 0}deg)`, transition: 'transform .2s' }} />
+    </button>
   )
 }
 

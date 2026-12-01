@@ -43,6 +43,7 @@ export default function Ledger() {
   const allocated = spendCats.reduce((a, c) => a + c.budget, 0)
   const usedIn = (name: string) => livingTx.filter((t) => t.cat === name).reduce((a, t) => a + t.amount, 0)
   const [why, setWhy] = useState(false)
+  const [split, setSplit] = useState(false)
   const days = [...new Set(shown.map((t) => t.date))].sort((a, b) => b.localeCompare(a))
 
   return (
@@ -96,17 +97,20 @@ export default function Ledger() {
 
       {isNow && (
         <section style={{ marginTop: 22 }}>
-          <h2 className="h2">แบ่งเงินกินอยู่</h2>
-          <p className="small" style={{ margin: '2px 0 8px', color: allocated > livingMoney ? 'var(--tomato)' : 'var(--muted)' }}>
-            {allocated > livingMoney ? `แบ่งเกินเงินที่มี ${baht(allocated - livingMoney)} ลองลดบางหมวด` : allocated < livingMoney ? `แบ่งแล้ว ${baht(allocated)} ยังไม่ได้แบ่ง ${baht(livingMoney - allocated)}` : 'แบ่งครบพอดี'} กดดินสอเพื่อตั้งงบแต่ละหมวด
-          </p>
-          <div className="group" style={{ padding: '0 16px' }}>
+          <button onClick={() => setSplit(!split)} aria-expanded={split} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, minHeight: 56, padding: '0 16px', border: 0, borderRadius: 20, background: 'var(--surface)', cursor: 'pointer', font: 'inherit', color: 'var(--ink)', textAlign: 'left' }}>
+            <span style={{ flex: 1 }}>
+              <span style={{ display: 'block', fontSize: 15 }}>แบ่งงบตามหมวด</span>
+              <span className="small" style={{ color: allocated > livingMoney ? 'var(--tomato)' : 'var(--muted)' }}>{allocated > livingMoney ? `แบ่งเกินไป ${baht(allocated - livingMoney)}` : allocated < livingMoney ? `ยังไม่ได้แบ่ง ${baht(livingMoney - allocated)}` : 'แบ่งครบพอดี'}</span>
+            </span>
+            <Icon d={ICON.chev} size={14} style={{ transform: `rotate(${split ? 90 : 0}deg)`, transition: 'transform .2s' }} />
+          </button>
+          {split && <div className="group" style={{ padding: '0 16px', marginTop: 8 }}>
             {spendCats.map((c, i) => {
               const u = usedIn(c.name)
               return <EditField key={c.id} label={c.name} help={c.budget > 0 ? (u > c.budget ? `ใช้ไป ${baht(u)} เกินงบ ${baht(u - c.budget)}` : `ใช้ไป ${baht(u)} เหลือ ${baht(c.budget - u)}`) : `ใช้ไป ${baht(u)} ยังไม่ตั้งงบ`}
                 value={c.budget} divider={i < spendCats.length - 1} onSave={(n) => actions.setBudget(c.id, n)} />
             })}
-          </div>
+          </div>}
         </section>
       )}
 
@@ -137,7 +141,6 @@ export default function Ledger() {
           {([['all', 'ทั้งหมด'], ['income', 'รายรับ'], ['expense', 'รายจ่าย']] as [Filter, string][]).map(([k, n]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)} style={{ padding: '0 12px' }}>{n}</button>)}
         </div>
       </div>
-      <p className="small muted" style={{ margin: '6px 0 0' }}>แตะดินสอเพื่อแก้ยอดหรือลบรายการ</p>
 
       {days.map((day) => {
         const rows = shown.filter((t) => t.date === day)
