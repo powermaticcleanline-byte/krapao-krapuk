@@ -4,6 +4,7 @@ import { billDueIn, billOurs, billPay, cycleOf, cycleRange, equalShare, friendPa
 import { MONTHS_LONG, MONTHS_SHORT, billMonthFor } from '../logic/dates'
 import { Confetti, EditField, EditText, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
+import { useLiving } from '../store/useProjection'
 import { billsReady } from '../store/cloud'
 import { cloudEnabled } from '../store/supabase'
 import { SetupNotice } from './AddBill'
@@ -52,6 +53,7 @@ interface Item { key: string; kind: 'debt' | 'bill'; id: string; name: string; b
 
 export default function Home({ go }: { go: (r: Route) => void }) {
   const { s, plan } = useStore()
+  const food = useLiving()
   const [open, setOpen] = useState<{ kind: 'debt' | 'bill'; id: string } | null>(null)
   const [showPaid, setShowPaid] = useState(false)
   const [tip, setTip] = useState(0)
@@ -160,6 +162,9 @@ export default function Home({ go }: { go: (r: Route) => void }) {
           <div style={{ fontSize: 12, marginTop: 6 }}>จ่ายแล้ว {hide ? '•••' : baht(paidAmt)} จาก {hide ? '•••' : baht(left + paidAmt)}</div>
           <button onClick={() => go('journey')} style={{ display: 'block', marginTop: 6, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
             หนี้ทั้งหมด {hide ? '•••' : baht(debtTotal)} ปลดแล้ว {Math.round(freed * 100)}%
+          </button>
+          <button onClick={() => go('ledger')} style={{ display: 'block', marginTop: 4, border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            เงินกินอยู่เหลือ {hide ? '•••' : baht(food.left)} วันละ {hide ? '•••' : baht(food.perDay)}
           </button>
           <button onClick={() => go('plan')} style={{ display: 'block', border: 0, background: 'transparent', padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontSize: 12, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
             ดูแผนปลดหนี้ทีละเดือน

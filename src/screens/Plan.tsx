@@ -1,9 +1,10 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { baht, useStore } from '../store/store'
-import { billDueIn, billMonthly, billOurs, cycleOf, cycleRange, projectPlan, addMonths, type ProjMonth, type Windfall } from '../logic/money'
+import { billDueIn, billMonthly, billOurs, addMonths, type ProjMonth, type Windfall } from '../logic/money'
 import { MONTHS_LONG, MONTHS_SHORT } from '../logic/dates'
 import { Clover, EditField, Header, Icon, ICON, SEAMUS, Seg } from '../components/ui'
 import type { Route } from '../components/nav'
+import { useProjection } from '../store/useProjection'
 
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10))
 const short = (ym: string) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS_SHORT[m - 1]} ${(y + 543) % 100}` }
@@ -14,35 +15,7 @@ export default function Plan({ go }: { go: (r: Route) => void }) {
   const { s, actions } = useStore()
   const [open, setOpen] = useState<string | null>(null)
   const r = s.rules
-  const living = r.living ?? 8000
-  const deductions = r.deductions ?? 0
-  const target = r.emergencyTarget ?? 3000
-  const windfalls = r.windfalls ?? []
-  const expectedOt = r.expectedOt ?? 0
-  const gross = s.incomes.me + s.incomes.partner
-  const other = s.actingAs === 'me' ? 'partner' : 'me'
-  const start = cycleOf(new Date())
-
-  const proj = useMemo(() => {
-    const [from, to] = cycleRange(start)
-    const inCycle = (d: string) => d >= from && d <= to
-    const paidDebts = new Set(s.txs.filter((t) => t.source === 'debt' && t.kind === 'expense' && inCycle(t.date)).map((t) => t.refId!))
-    const paidBills = new Set(s.txs.filter((t) => t.source === 'recurring' && t.kind === 'expense' && inCycle(t.date)).map((t) => t.refId!))
-    const saved = s.goals.find((g) => g.emergency)?.saved ?? 0
-    // OT และเงินพิเศษที่จดในรายรับจ่ายรอบนี้ (ไม่นับเงินเดือน และเงินที่เพื่อนคืนค่าบิล)
-    const extras = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat !== 'เงินเดือน' && (t.source === 'manual' || t.source === 'bonus'))
-    const extraFirst = extras.reduce((a, t) => a + t.amount, 0)
-    // หนี้และบิลที่จ่ายไปแล้วในรอบนี้ ใช้เงินจากเงินเดือนรอบเดียวกัน
-    const incomeFirst = s.txs.filter((t) => t.kind === 'income' && inCycle(t.date) && t.cat === 'เงินเดือน').reduce((a, t) => a + t.amount, 0)
-    const spentFirst = s.txs.filter((t) => t.kind === 'expense' && inCycle(t.date) && (t.source === 'debt' || t.source === 'recurring' || t.cat === 'จ่ายหนี้')).reduce((a, t) => a + t.amount, 0)
-    // โบนัสที่จดผ่านหน้าเงินพิเศษเข้าแล้ว ไม่ต้องนับเงินพิเศษที่วางแผนไว้ของรอบนี้ซ้ำ
-    const gotBonus = extras.some((t) => t.source === 'bonus')
-    const wfs = gotBonus ? windfalls.filter((w) => w.month !== start) : windfalls
-    return { extraFirst, ...projectPlan({
-      debts: s.debts.filter((d) => !(d.owner === other && d.visibility === 'hidden')), bills: s.bills, income: gross - deductions, living,
-      emergencyTarget: target, emergencySaved: saved, windfalls: wfs, method: r.method, start, paidDebts, paidBills, extraFirst, monthlyExtra: expectedOt, spentFirst, incomeFirst
-    }) }
-  }, [s.debts, s.bills, s.txs, s.goals, gross, deductions, living, target, windfalls, expectedOt, r.method, start, other])
+  const { proj, start, living, deductions, target, windfalls, expectedOt, gross } = useProjection()
 
   const last = proj.months.at(-1)
   const max = Math.max(1, ...proj.months.map((m) => m.balance + m.mins + m.extra))

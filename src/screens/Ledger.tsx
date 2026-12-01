@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { baht, useStore, visibleTxs, whoName, EXPENSE_CATS } from '../store/store'
-import { EditField, Header, Icon, ICON, SEAMUS, sparkPath, Clover } from '../components/ui'
+import { EditField, Header, Icon, ICON, SEAMUS, Clover } from '../components/ui'
 import { MONTHS_SHORT, monthLabel } from '../logic/dates'
 import { cycleOf, cycleRange } from '../logic/money'
+import { isLivingSpend, useLiving, useProjection } from '../store/useProjection'
 
 type Filter = 'all' | 'income' | 'expense'
 
@@ -28,6 +29,20 @@ export default function Ledger() {
     .map((name) => ({ name, amt: list.filter((t) => t.kind === 'expense' && t.cat === name).reduce((a, t) => a + t.amount, 0), budget: s.categories.find((c) => c.name === name)?.budget ?? 0 }))
     .sort((a, b) => b.amt - a.amt)
   const shown = list.filter((t) => filter === 'all' || t.kind === filter)
+  const { proj, living: livingCap } = useProjection()
+  const isNow = ym === thisMonth
+  const first = proj.months[0]
+  const envelopes = s.bills.filter((b) => b.kind === 'envelope').map((b) => b.name)
+  const food = useLiving()
+  const livingMoney = isNow ? food.money : 0
+  const livingTx = list.filter((t) => isLivingSpend(t, envelopes))
+  const used = livingTx.reduce((a, t) => a + t.amount, 0)
+  const left = livingMoney - used
+  const { daysLeft, perDay } = food
+  const spendCats = s.categories.filter((c) => c.kind === 'expense' && !envelopes.includes(c.name))
+  const allocated = spendCats.reduce((a, c) => a + c.budget, 0)
+  const usedIn = (name: string) => livingTx.filter((t) => t.cat === name).reduce((a, t) => a + t.amount, 0)
+  const [why, setWhy] = useState(false)
   const days = [...new Set(shown.map((t) => t.date))].sort((a, b) => b.localeCompare(a))
 
   return (
@@ -42,19 +57,60 @@ export default function Ledger() {
         <button className="icon-btn" onClick={() => setMi(Math.min(months.length - 1, mi + 1))} disabled={mi >= months.length - 1} aria-label="เดือนถัดไป" style={{ opacity: mi >= months.length - 1 ? .3 : 1 }}><Icon d={ICON.chev} /></button>
       </div>
 
-      <div style={{ textAlign: 'center', marginTop: 14 }}>
-        <div className="muted" style={{ fontSize: 13 }}>เหลือหลังหักรายจ่าย</div>
-        <div className="fig" style={{ position: 'relative', display: 'inline-block', fontSize: 46, lineHeight: 1.1, color: net < 0 ? 'var(--tomato)' : 'var(--ink)' }}>
-          {(net < 0 ? '−' : '') + baht(Math.abs(net))}
-          <svg aria-hidden="true" width="50" height="50" viewBox="0 0 50 50" style={{ position: 'absolute', right: -40, top: -16, overflow: 'visible' }}><g filter="url(#crayon)"><path className="tw" d={sparkPath(18, 20, 9)} style={{ fill: 'var(--spark)' }} /><path className="tw tw2" d={sparkPath(38, 38, 5)} style={{ fill: 'var(--confetti-1)' }} /></g></svg>
+      {isNow ? (
+        <div style={{ marginTop: 14, padding: '18px 18px 14px', borderRadius: 28, backgroundColor: 'var(--c-butter)', backgroundImage: 'radial-gradient(var(--dot) 1.6px, transparent 1.8px)', backgroundSize: '14px 14px', position: 'relative' }}>
+          <div style={{ position: 'relative', zIndex: 1, maxWidth: 'calc(100% - 96px)' }}>
+            <div style={{ fontSize: 14 }}>เงินกินอยู่รอบนี้เหลือ</div>
+            <div className="fig" style={{ fontSize: 'clamp(34px, 11vw, 44px)', lineHeight: 1.1, color: left < 0 ? 'var(--tomato)' : 'var(--ink)' }}>{(left < 0 ? '−' : '') + baht(Math.abs(left))}</div>
+            <div style={{ fontSize: 15, marginTop: 4 }}>{left > 0 ? <>ใช้ได้วันละ <b>{baht(perDay)}</b> อีก {daysLeft} วัน</> : left < 0 ? 'ใช้เกินไปแล้ว' : 'ใช้หมดแล้ว'}</div>
+          </div>
+          <img className="mascot" src={SEAMUS.ledger} alt="" width={96} height={120} style={{ position: 'absolute', right: 6, top: 14, width: 96, height: 120, objectFit: 'contain', objectPosition: '50% 0%' }} />
+          <div aria-hidden="true" style={{ position: 'relative', height: 10, borderRadius: 5, background: 'rgba(255,255,255,.7)', marginTop: 12, overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${livingMoney > 0 ? Math.min(100, (used / livingMoney) * 100) : 0}%`, borderRadius: 5, background: left < 0 ? 'var(--tomato)' : 'var(--clover)' }} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 6 }}><span>ใช้ไป {baht(used)}</span><span>จาก {baht(livingMoney)}</span></div>
+          <button onClick={() => setWhy(!why)} aria-expanded={why} style={{ marginTop: 6, border: 0, background: 'transparent', padding: '6px 0', fontSize: 13, color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+            {why ? 'ซ่อนที่มา' : `${baht(livingMoney)} มาจากไหน`}
+          </button>
+          {why && first && (
+            <div style={{ marginTop: 4, padding: '10px 14px', borderRadius: 18, background: 'var(--surface)', fontSize: 14 }}>
+              {([['รายรับรอบนี้', first.income], ['หนี้และบิลที่จ่ายแล้ว', -first.spent], ['หนี้ที่ยังต้องจ่าย', -first.mins], ['บิล ให้ที่บ้าน และเงินกันไว้', -first.fixed], ['เก็บเงินฉุกเฉิน', -first.saved], ['โปะหนี้เพิ่ม', -first.extra]] as [string, number][])
+                .filter(([, v]) => v !== 0).map(([k, v]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}><span>{k}</span><span className="fig">{(v < 0 ? '−' : '') + baht(Math.abs(v))}</span></div>)}
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--hair)', marginTop: 6, paddingTop: 6, fontWeight: 600 }}><span>เงินกินอยู่</span><span className="fig">{baht(livingMoney)}</span></div>
+              <div className="small muted" style={{ marginTop: 6, lineHeight: 1.5 }}>ตั้งเพดานกินอยู่ต่อเดือน ({baht(livingCap)}) ได้ที่หน้าแผนปลดหนี้ ถ้ามีเงินเกินเพดาน ส่วนเกินจะไปเก็บฉุกเฉินหรือโปะหนี้</div>
+            </div>
+          )}
         </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', marginTop: 14, textAlign: 'center' }}>
-        <div><div className="small muted">รายรับ</div><div className="fig" style={{ fontSize: 20, color: 'var(--accent)' }}>+{baht(inc)}</div></div>
-        <div style={{ boxShadow: 'inset 1px 0 0 var(--hair)' }}><div className="small muted">รายจ่าย</div><div className="fig" style={{ fontSize: 20 }}>{baht(exp)}</div></div>
-      </div>
+      ) : (
+        <>
+          <div style={{ textAlign: 'center', marginTop: 14 }}>
+            <div className="muted" style={{ fontSize: 13 }}>เหลือหลังหักรายจ่าย</div>
+            <div className="fig" style={{ fontSize: 40, lineHeight: 1.1, color: net < 0 ? 'var(--tomato)' : 'var(--ink)' }}>{(net < 0 ? '−' : '') + baht(Math.abs(net))}</div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', marginTop: 14, textAlign: 'center' }}>
+            <div><div className="small muted">รายรับ</div><div className="fig" style={{ fontSize: 20, color: 'var(--accent)' }}>+{baht(inc)}</div></div>
+            <div style={{ boxShadow: 'inset 1px 0 0 var(--hair)' }}><div className="small muted">รายจ่าย</div><div className="fig" style={{ fontSize: 20 }}>{baht(exp)}</div></div>
+          </div>
+        </>
+      )}
 
-      {cats.length > 0 && (
+      {isNow && (
+        <section style={{ marginTop: 22 }}>
+          <h2 className="h2">แบ่งเงินกินอยู่</h2>
+          <p className="small" style={{ margin: '2px 0 8px', color: allocated > livingMoney ? 'var(--tomato)' : 'var(--muted)' }}>
+            {allocated > livingMoney ? `แบ่งเกินเงินที่มี ${baht(allocated - livingMoney)} ลองลดบางหมวด` : allocated < livingMoney ? `แบ่งแล้ว ${baht(allocated)} ยังไม่ได้แบ่ง ${baht(livingMoney - allocated)}` : 'แบ่งครบพอดี'} กดดินสอเพื่อตั้งงบแต่ละหมวด
+          </p>
+          <div className="group" style={{ padding: '0 16px' }}>
+            {spendCats.map((c, i) => {
+              const u = usedIn(c.name)
+              return <EditField key={c.id} label={c.name} help={c.budget > 0 ? (u > c.budget ? `ใช้ไป ${baht(u)} เกินงบ ${baht(u - c.budget)}` : `ใช้ไป ${baht(u)} เหลือ ${baht(c.budget - u)}`) : `ใช้ไป ${baht(u)} ยังไม่ตั้งงบ`}
+                value={c.budget} divider={i < spendCats.length - 1} onSave={(n) => actions.setBudget(c.id, n)} />
+            })}
+          </div>
+        </section>
+      )}
+
+      {!isNow && cats.length > 0 && (
         <section style={{ marginTop: 24 }}>
           <h2 className="h2">จ่ายไปกับอะไร</h2>
           <div role="img" aria-label="สัดส่วนรายจ่ายตามหมวด" style={{ display: 'flex', gap: 3, height: 14, marginTop: 10 }}>
