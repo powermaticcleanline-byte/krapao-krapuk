@@ -65,9 +65,9 @@ export default function AddBill({ go }: { go: (r: Route) => void }) {
       <Header back={() => go('home')} title="เพิ่มบิลประจำ" />
       {blocked && <SetupNotice />}
       <div style={{ marginTop: 12 }}>
-        <Seg label="บิลแบบไหน" value={kind} onChange={(k) => { setKind(k); if (k === 'fixed') setMode('solo') }} options={[['sub', 'ค่าสมาชิก สตรีมมิ่ง'], ['fixed', 'บิลคงที่ เน็ต โทรศัพท์']]} />
+        <Seg label="บิลแบบไหน" value={kind} onChange={(k) => { setKind(k); if (k !== 'sub') setMode('solo') }} options={[['sub', 'ค่าสมาชิก'], ['fixed', 'บิลคงที่'], ['envelope', 'กันไว้ใช้']]} />
       </div>
-      {text('b-name', 'ชื่อ', name, setName, kind === 'sub' ? 'เช่น Netflix, YouTube Premium' : 'เช่น เน็ตบ้าน, ค่าโทรศัพท์')}
+      {text('b-name', 'ชื่อ', name, setName, kind === 'sub' ? 'เช่น Netflix, YouTube Premium' : kind === 'envelope' ? 'เช่น น้ำมัน (ใช้ชื่อเดียวกับหมวดรายจ่าย)' : 'เช่น เน็ตบ้าน, ค่าโทรศัพท์')}
       {text('b-amt', 'ราคาเต็มต่อรอบ (บาท)', amount, setAmount, 'เช่น 419', 'decimal')}
 
       <div className="muted" style={{ fontSize: 13, marginTop: 14 }}>จ่ายทุก</div>

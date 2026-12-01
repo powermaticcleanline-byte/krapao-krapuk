@@ -44,7 +44,7 @@ export function friendPaid(b: Bill, f: Friend, ym: string): boolean {
 export interface Bill {
   id: string
   name: string
-  kind: 'sub' | 'fixed'
+  kind: 'sub' | 'fixed' | 'envelope' // envelope = กันเงินไว้ทยอยใช้ เช่น น้ำมัน
   amount: number // ราคาเต็มต่อรอบ
   cycle: 'month' | 'year'
   dueDay: number

@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { baht, useStore } from '../store/store'
-import { billDueIn, billOurs, billPay, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
+import { billDueIn, billOurs, billPay, cycleOf, cycleRange, equalShare, friendPaid, isOpen, minPayment, paidFraction, type Bill, type Debt } from '../logic/money'
 import { MONTHS_LONG, MONTHS_SHORT, billMonthFor } from '../logic/dates'
 import { Confetti, EditField, Icon, ICON, SEAMUS, Sheet, Switch, sparkPath, Clover } from '../components/ui'
 import type { Route } from '../components/nav'
@@ -59,6 +59,8 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const [done, setDone] = useState<{ name: string; amt: number; note: string } | null>(null)
 
   const month = monthKey()
+  const [cFrom, cTo] = cycleRange(cycleOf(new Date()))
+  const usedOf = (b: Bill) => s.txs.filter((t) => t.kind === 'expense' && t.cat === b.name && t.date >= cFrom && t.date <= cTo).reduce((a, t) => a + t.amount, 0)
   const monthNo = today().getMonth() + 1
   const me = s.actingAs
   const other = me === 'me' ? 'partner' : 'me'
@@ -69,8 +71,9 @@ export default function Home({ go }: { go: (r: Route) => void }) {
   const line = (d: Debt) => plan.lines.find((l) => l.id === d.id)
 
   const debts = s.debts.filter(isOpen).filter((d) => !(d.owner === other && d.visibility === 'hidden'))
-  const dueBills = s.bills.filter((b) => billDueIn(b, monthNo))
-  const laterBills = s.bills.filter((b) => !billDueIn(b, monthNo))
+  const envelopes = s.bills.filter((b) => b.kind === 'envelope')
+  const dueBills = s.bills.filter((b) => b.kind !== 'envelope' && billDueIn(b, monthNo))
+  const laterBills = s.bills.filter((b) => b.kind !== 'envelope' && !billDueIn(b, monthNo))
 
   const items: Item[] = useMemo(() => {
     const out: Item[] = []
@@ -200,6 +203,11 @@ export default function Home({ go }: { go: (r: Route) => void }) {
               {showPaid && <div>{paid.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</div>}
             </div>
           )}
+          {envelopes.length > 0 && (
+            <Group title="เงินกันไว้ใช้รอบนี้">
+              {envelopes.map((b) => <Envelope key={b.id} b={b} used={usedOf(b)} onClick={() => setOpen({ kind: 'bill', id: b.id })} />)}
+            </Group>
+          )}
           {upcoming.length > 0 && <Group title="เดือนหน้า">{upcoming.map((i) => <Row key={i.key} item={i} hide={hide} onClick={() => setOpen({ kind: i.kind, id: i.id })} />)}</Group>}
           {laterBills.length > 0 && (
             <Group title="รายปี ยังไม่ถึงรอบ">
@@ -215,7 +223,7 @@ export default function Home({ go }: { go: (r: Route) => void }) {
       {openDebt && <DebtSheet d={openDebt} title={label(openDebt)} masked={masked(openDebt)} canDelete={openDebt.owner !== other} ownerName={ownerName(openDebt.owner)} month={month}
         paid={paidSum('debt', openDebt.id)} should={line(openDebt)?.shouldPay ?? minPayment(openDebt)} extra={line(openDebt)?.extra ?? 0}
         onClose={() => setOpen(null)} onPaid={celebrate} />}
-      {openBill && <BillSheet b={openBill} month={month} due={billDueIn(openBill, monthNo)} paid={paidSum('recurring', openBill.id)} onClose={() => setOpen(null)} onPaid={celebrate} />}
+      {openBill && <BillSheet b={openBill} used={usedOf(openBill)} month={month} due={billDueIn(openBill, monthNo)} paid={paidSum('recurring', openBill.id)} onClose={() => setOpen(null)} onPaid={celebrate} />}
 
       {done && (
         <Sheet title="จ่ายสำเร็จ" onClose={() => setDone(null)}>
@@ -438,7 +446,7 @@ function DebtSheet({ d, title, masked, canDelete, ownerName, month, paid, should
   )
 }
 
-function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: string; due: boolean; paid: number; onClose: () => void; onPaid: (name: string, amt: number, note: string) => void }) {
+function BillSheet({ b, used, month, due, paid, onClose, onPaid }: { b: Bill; used: number; month: string; due: boolean; paid: number; onClose: () => void; onPaid: (name: string, amt: number, note: string) => void }) {
   const { actions } = useStore()
   const [friend, setFriend] = useState('')
   const got = b.collected[month] ?? []
@@ -459,10 +467,10 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
     <Sheet title={b.name} onClose={onClose}>
       {brandOf(b.name) && <BigSticker slug={brandOf(b.name)!} />}
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
-        {b.kind === 'sub' ? 'ค่าสมาชิก' : 'บิลประจำ'} {b.cycle === 'year' ? `รายปี จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]}` : 'รายเดือน'}
+        {b.kind === 'sub' ? 'ค่าสมาชิก' : b.kind === 'envelope' ? 'กันเงินไว้ทยอยใช้ จดรายจ่ายหมวดนี้ตามใช้จริง' : 'บิลประจำ'} {b.cycle === 'year' ? `รายปี จ่าย${MONTHS_LONG[(b.dueMonth ?? 1) - 1]}` : 'รายเดือน'}
         {b.mode === 'collect' ? ' เราจ่ายเต็มแล้วเก็บเพื่อน' : b.mode === 'payFriend' ? ` โอนส่วนของเราให้${b.payTo ?? 'เพื่อน'}` : ''}
       </p>
-      <EditField label="ราคาเต็มต่อรอบ" value={b.amount} onSave={(n) => actions.updateBill(b.id, { amount: n })} />
+      <EditField label={b.kind === 'envelope' ? 'กันไว้ต่อรอบ' : 'ราคาเต็มต่อรอบ'} value={b.amount} onSave={(n) => actions.updateBill(b.id, { amount: n })} />
       {b.mode === 'payFriend' && <EditField label={`ส่วนของเราที่โอนให้${b.payTo ?? 'เพื่อน'}`} value={b.myShare ?? 0} onSave={(n) => actions.updateBill(b.id, { myShare: n })} />}
       <EditField label="ครบกำหนดวันที่" value={b.dueDay} prefix="" min={1} max={31} divider={b.mode === 'collect'} onSave={(n) => actions.updateBill(b.id, { dueDay: Math.round(n) })} />
 
@@ -497,7 +505,8 @@ function BillSheet({ b, month, due, paid, onClose, onPaid }: { b: Bill; month: s
         </div>
       )}
 
-      {due && (
+      {b.kind === 'envelope' && <SpendFromEnvelope b={b} used={used} />}
+      {due && b.kind !== 'envelope' && (
         <div style={{ marginTop: 14 }}>
           {paid > 0 ? <p style={{ fontSize: 14, margin: 0 }}>รอบนี้จ่ายแล้ว <span className="fig">{baht(paid)}</span></p>
             : <button onClick={pay} style={{ ...btn('var(--accent)', 'var(--white)'), width: '100%' }}>{b.mode === 'payFriend' ? `โอนให้${b.payTo ?? 'เพื่อน'}แล้ว` : 'จ่ายแล้ว'} {baht(billPay(b))}</button>}
@@ -531,6 +540,41 @@ function Prepay({ b, f, pre }: { b: Bill; f: Bill['friends'][number]; pre: boole
         <button onClick={() => setOn(false)} style={btn('var(--hair)', 'var(--ink)')}>ยกเลิก</button>
         <button disabled={months < 1} onClick={() => { actions.prepayFriend(b.id, f.id, months, total); setOn(false) }} style={{ ...btn('var(--accent)', 'var(--white)'), opacity: months < 1 ? 0.5 : 1 }}>บันทึก</button>
       </div>
+    </div>
+  )
+}
+
+function Envelope({ b, used, onClick }: { b: Bill; used: number; onClick: () => void }) {
+  const left = b.amount - used
+  const frac = b.amount > 0 ? Math.min(1, used / b.amount) : 0
+  return (
+    <button className="bill-row" onClick={onClick}>
+      <span aria-hidden="true" style={{ width: 50, height: 54, flex: 'none', borderRadius: '16px 16px 16px 6px', background: 'var(--c-sand)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.wallet} size={20} width={2} /></span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{b.name}</span>
+        <span style={{ display: 'block', height: 8, borderRadius: 4, background: 'var(--hair)', margin: '6px 0 4px', overflow: 'hidden' }}>
+          <span style={{ display: 'block', height: '100%', width: `${frac * 100}%`, borderRadius: 4, background: left < 0 ? 'var(--tomato)' : 'var(--clover)' }} />
+        </span>
+        <span style={{ display: 'block', fontSize: 12, color: left < 0 ? 'var(--tomato)' : 'var(--muted)' }}>ใช้ไป {baht(used)} จาก {baht(b.amount)}</span>
+      </span>
+      <span style={{ textAlign: 'right', flex: 'none' }}>
+        <span className="small muted" style={{ display: 'block', fontSize: 11 }}>{left < 0 ? 'เกินไป' : 'เหลือ'}</span>
+        <span className="fig" style={{ fontSize: 18, color: left < 0 ? 'var(--tomato)' : 'var(--ink)' }}>{baht(Math.abs(left))}</span>
+      </span>
+    </button>
+  )
+}
+
+/** จดรายจ่ายจากเงินที่กันไว้ เช่น เติมน้ำมัน */
+function SpendFromEnvelope({ b, used }: { b: Bill; used: number }) {
+  const { actions } = useStore()
+  const [v, setV] = useState('')
+  const n = Number(v)
+  return (
+    <div style={{ marginTop: 14, padding: '4px 14px 14px', borderRadius: 18, background: 'var(--bg)' }}>
+      <p style={{ fontSize: 14, margin: '10px 0 0' }}>รอบนี้ใช้ไป <span className="fig">{baht(used)}</span> เหลือ <span className="fig">{baht(b.amount - used)}</span></p>
+      <NumInput label={`จด${b.name}ที่ใช้วันนี้`} value={v} onChange={setV} />
+      <button disabled={!(n > 0)} onClick={() => { actions.addTx({ kind: 'expense', cat: b.name, amount: n, note: b.name }); setV('') }} style={{ ...btn('var(--accent)', 'var(--white)'), width: '100%', marginTop: 10, opacity: n > 0 ? 1 : 0.5 }}>จดรายจ่าย {n > 0 ? baht(n) : ''}</button>
     </div>
   )
 }

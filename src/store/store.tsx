@@ -49,6 +49,7 @@ const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? cry
 export const EXPENSE_CATS: Category[] = [
   { id: 'food', name: 'กับข้าว', kind: 'expense', color: 'var(--c-butter)', budget: 9000 },
   { id: 'util', name: 'น้ำไฟเน็ต', kind: 'expense', color: 'var(--c-sky)', budget: 3200 },
+  { id: 'fuel', name: 'น้ำมัน', kind: 'expense', color: 'var(--c-sand)', budget: 0 },
   { id: 'travel', name: 'เดินทาง', kind: 'expense', color: 'var(--c-mint)', budget: 4000 },
   { id: 'house', name: 'ของใช้บ้าน', kind: 'expense', color: 'var(--c-lilac)', budget: 2500 },
   { id: 'misc', name: 'จิปาถะ', kind: 'expense', color: 'var(--c-rose)', budget: 3000 },
